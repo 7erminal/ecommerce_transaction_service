@@ -272,7 +272,7 @@ func (c *TransactionsV2Controller) UserPost() {
 					// Create a transaction record
 					transaction := models.UserTransactions{
 						TransactionId:                "TRX-" + strconv.FormatInt(time.Now().Unix(), 10) + strconv.FormatInt(v.RequestId, 10),
-						Service:                      service, // Assuming service ID is 1 for airtime
+						Service:                      service,
 						Request:                      &v,
 						TransactionCustomerReference: cust,
 						Amount:                       req.Amount,
