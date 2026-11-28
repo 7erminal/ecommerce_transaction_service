@@ -1,11 +1,14 @@
 package models
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"reflect"
 	"strings"
 	"time"
+
+	"transaction_service/internal/observability"
 
 	"github.com/beego/beego/v2/client/orm"
 	"github.com/google/uuid"
@@ -36,12 +39,15 @@ func init() {
 
 // AddRequest insert a new UserRequest into database and returns
 // last inserted Id on success.
-func AddUserRequest(m *UserRequest) (id int64, err error) {
+func AddUserRequest(ctx context.Context, m *UserRequest) (id int64, err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	if m.RequestId == "" {
 		m.RequestId = generateUserRequestID()
 	}
 	o := orm.NewOrm()
-	id, err = o.Insert(m)
+	id, err = o.InsertWithCtx(ctx, m)
 	return
 }
 
@@ -58,10 +64,10 @@ func generateUserRequestID() string {
 
 // GetRequestById retrieves UserRequest by Id. Returns error if
 // Id doesn't exist
-func GetUserRequestById(id string) (v *UserRequest, err error) {
+func GetUserRequestById(ctx context.Context, id string) (v *UserRequest, err error) {
 	o := orm.NewOrm()
 	v = &UserRequest{RequestId: id}
-	if err = o.QueryTable(new(UserRequest)).Filter("RequestId", id).RelatedSel().One(v); err == nil {
+	if err = o.QueryTable(new(UserRequest)).Filter("RequestId", id).RelatedSel().OneWithCtx(ctx, v); err == nil {
 		return v, nil
 	}
 	return nil, err
@@ -69,7 +75,7 @@ func GetUserRequestById(id string) (v *UserRequest, err error) {
 
 // GetAllRequest retrieves all UserRequest matches certain condition. Returns empty list if
 // no records exist
-func GetAllUserRequest(query map[string]string, fields []string, sortby []string, order []string,
+func GetAllUserRequest(ctx context.Context, query map[string]string, fields []string, sortby []string, order []string,
 	offset int64, limit int64) (ml []interface{}, err error) {
 	o := orm.NewOrm()
 	qs := o.QueryTable(new(UserRequest))
@@ -120,7 +126,7 @@ func GetAllUserRequest(query map[string]string, fields []string, sortby []string
 
 	var l []UserRequest
 	qs = qs.OrderBy(sortFields...).RelatedSel()
-	if _, err = qs.Limit(limit, offset).All(&l, fields...); err == nil {
+	if _, err = qs.Limit(limit, offset).AllWithCtx(ctx, &l, fields...); err == nil {
 		if len(fields) == 0 {
 			for _, v := range l {
 				ml = append(ml, v)
@@ -143,30 +149,30 @@ func GetAllUserRequest(query map[string]string, fields []string, sortby []string
 
 // UpdateRequest updates UserRequest by Id and returns error if
 // the record to be updated doesn't exist
-func UpdateUserRequestById(m *UserRequest) (err error) {
+func UpdateUserRequestById(ctx context.Context, m *UserRequest) (err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
 	v := UserRequest{RequestId: m.RequestId}
 	// ascertain id exists in the database
-	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Update(m); err == nil {
-			fmt.Println("Number of records updated in database:", num)
-		}
+	if err = o.ReadWithCtx(ctx, &v); err == nil {
+		_, err = o.UpdateWithCtx(ctx, m)
 	}
 	return
 }
 
 // DeleteRequest deletes UserRequest by Id and returns error if
 // the record to be deleted doesn't exist
-func DeleteUserRequest(id string) (err error) {
+func DeleteUserRequest(ctx context.Context, id string) (err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
 	v := UserRequest{RequestId: id}
 	// ascertain id exists in the database
-	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Delete(&UserRequest{RequestId: id}); err == nil {
-			fmt.Println("Number of records deleted in database:", num)
-		}
+	if err = o.ReadWithCtx(ctx, &v); err == nil {
+		_, err = o.DeleteWithCtx(ctx, &UserRequest{RequestId: id})
 	}
 	return
 }

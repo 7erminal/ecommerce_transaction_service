@@ -1,16 +1,16 @@
 package functions
 
 import (
-	"bytes"
 	"encoding/json"
 	"io"
 	"strconv"
 	"strings"
+
 	"transaction_service/api"
+	"transaction_service/internal/observability"
 	"transaction_service/structs/requests"
 	"transaction_service/structs/responses"
 
-	"github.com/beego/beego/v2/core/logs"
 	beego "github.com/beego/beego/v2/server/web"
 )
 
@@ -33,10 +33,6 @@ func setControllerJSON(c *beego.Controller, value interface{}) {
 func GetUser(c *beego.Controller, req requests.GetUserRequest) (responses.UserResponseDTO, error) {
 	host, _ := beego.AppConfig.String("customerBaseUrl")
 
-	reqText, _ := json.Marshal(req)
-
-	logs.Info("Request to get User: ", string(reqText))
-
 	request := api.NewRequest(
 		host,
 		"/v1/users/"+req.UserId,
@@ -47,9 +43,10 @@ func GetUser(c *beego.Controller, req requests.GetUserRequest) (responses.UserRe
 		Request: request,
 		Type_:   "params",
 	}
-	res, err := client.SendRequest()
+	res, err := client.SendRequest(c.Ctx.Request.Context())
 	if err != nil {
-		logs.Error("client.Error: %v", err)
+		observability.Logger(c.Ctx.Request.Context()).Error("GetUser_failed")
+
 		setControllerJSON(c, err.Error())
 		return responses.UserResponseDTO{}, err
 	}
@@ -58,13 +55,6 @@ func GetUser(c *beego.Controller, req requests.GetUserRequest) (responses.UserRe
 	if err != nil {
 		setControllerJSON(c, err.Error())
 		return responses.UserResponseDTO{}, err
-	}
-
-	var prettyJSON bytes.Buffer
-	if err := json.Indent(&prettyJSON, read, "", "  "); err != nil {
-		logs.Info("Raw response received is ", string(read))
-	} else {
-		logs.Info("Raw response received is \n", prettyJSON.String())
 	}
 	// data := map[string]interface{}{}
 	// var dataOri responses.UserOriResponseDTO
@@ -75,18 +65,11 @@ func GetUser(c *beego.Controller, req requests.GetUserRequest) (responses.UserRe
 	}
 	setControllerJSON(c, data)
 
-	logs.Info("Resp is ", data)
-	// logs.Info("Resp is ", data.User.Branch.Country.DefaultCurrency)
-
 	return data, nil
 }
 
 func GetUserWithUsername(c *beego.Controller, req requests.GetUserWithUsernameRequest) (responses.UserResponseDTO, error) {
 	host, _ := beego.AppConfig.String("customerBaseUrl")
-
-	reqText, _ := json.Marshal(req)
-
-	logs.Info("Request to get User: ", string(reqText))
 
 	request := api.NewRequest(
 		host,
@@ -98,9 +81,10 @@ func GetUserWithUsername(c *beego.Controller, req requests.GetUserWithUsernameRe
 		Request: request,
 		Type_:   "params",
 	}
-	res, err := client.SendRequest()
+	res, err := client.SendRequest(c.Ctx.Request.Context())
 	if err != nil {
-		logs.Error("client.Error: %v", err)
+		observability.Logger(c.Ctx.Request.Context()).Error("GetUserWithUsername_failed")
+
 		setControllerJSON(c, err.Error())
 		return responses.UserResponseDTO{}, err
 	}
@@ -109,13 +93,6 @@ func GetUserWithUsername(c *beego.Controller, req requests.GetUserWithUsernameRe
 	if err != nil {
 		setControllerJSON(c, err.Error())
 		return responses.UserResponseDTO{}, err
-	}
-
-	var prettyJSON bytes.Buffer
-	if err := json.Indent(&prettyJSON, read, "", "  "); err != nil {
-		logs.Info("Raw response received is ", string(read))
-	} else {
-		logs.Info("Raw response received is \n", prettyJSON.String())
 	}
 	// data := map[string]interface{}{}
 	// var dataOri responses.UserOriResponseDTO
@@ -126,18 +103,11 @@ func GetUserWithUsername(c *beego.Controller, req requests.GetUserWithUsernameRe
 	}
 	setControllerJSON(c, data)
 
-	logs.Info("Resp is ", data)
-	// logs.Info("Resp is ", data.User.Branch.Country.DefaultCurrency)
-
 	return data, nil
 }
 
 func GetCustomer(c *beego.Controller, req requests.GetCustomerRequest) (responses.CustomerResponseAltDTO, error) {
 	host, _ := beego.AppConfig.String("customerBaseUrl")
-
-	reqText, _ := json.Marshal(req)
-
-	logs.Info("Request to get Customer: ", string(reqText))
 
 	request := api.NewRequest(
 		host,
@@ -149,9 +119,10 @@ func GetCustomer(c *beego.Controller, req requests.GetCustomerRequest) (response
 		Request: request,
 		Type_:   "params",
 	}
-	res, err := client.SendRequest()
+	res, err := client.SendRequest(c.Ctx.Request.Context())
 	if err != nil {
-		logs.Error("client.Error: %v", err)
+		observability.Logger(c.Ctx.Request.Context()).Error("GetCustomer_failed")
+
 		setControllerJSON(c, err.Error())
 		return responses.CustomerResponseAltDTO{}, err
 	}
@@ -160,13 +131,6 @@ func GetCustomer(c *beego.Controller, req requests.GetCustomerRequest) (response
 	if err != nil {
 		setControllerJSON(c, err.Error())
 		return responses.CustomerResponseAltDTO{}, err
-	}
-
-	var prettyJSON bytes.Buffer
-	if err := json.Indent(&prettyJSON, read, "", "  "); err != nil {
-		logs.Info("Raw response received is ", string(read))
-	} else {
-		logs.Info("Raw response received is \n", prettyJSON.String())
 	}
 	// data := map[string]interface{}{}
 	// var dataOri responses.UserOriResponseDTO
@@ -177,18 +141,11 @@ func GetCustomer(c *beego.Controller, req requests.GetCustomerRequest) (response
 	}
 	setControllerJSON(c, data)
 
-	logs.Info("Resp is ", data)
-	// logs.Info("Resp is ", data.User.Branch.Country.DefaultCurrency)
-
 	return data, nil
 }
 
 func GetBranch(c *beego.Controller, req requests.GetBranchRequest) (responses.BranchResponseDTO, error) {
 	host, _ := beego.AppConfig.String("customerBaseUrl")
-
-	reqText, _ := json.Marshal(req)
-
-	logs.Info("Request to get Branch: ", string(reqText))
 
 	request := api.NewRequest(
 		host,
@@ -200,9 +157,10 @@ func GetBranch(c *beego.Controller, req requests.GetBranchRequest) (responses.Br
 		Request: request,
 		Type_:   "params",
 	}
-	res, err := client.SendRequest()
+	res, err := client.SendRequest(c.Ctx.Request.Context())
 	if err != nil {
-		logs.Error("client.Error: %v", err)
+		observability.Logger(c.Ctx.Request.Context()).Error("GetBranch_failed")
+
 		setControllerJSON(c, err.Error())
 		return responses.BranchResponseDTO{}, err
 	}
@@ -211,13 +169,6 @@ func GetBranch(c *beego.Controller, req requests.GetBranchRequest) (responses.Br
 	if err != nil {
 		setControllerJSON(c, err.Error())
 		return responses.BranchResponseDTO{}, err
-	}
-
-	var prettyJSON bytes.Buffer
-	if err := json.Indent(&prettyJSON, read, "", "  "); err != nil {
-		logs.Info("Raw response received is ", string(read))
-	} else {
-		logs.Info("Raw response received is \n", prettyJSON.String())
 	}
 	// data := map[string]interface{}{}
 	// var dataOri responses.UserOriResponseDTO
@@ -228,18 +179,11 @@ func GetBranch(c *beego.Controller, req requests.GetBranchRequest) (responses.Br
 	}
 	setControllerJSON(c, data)
 
-	logs.Info("Resp is ", data)
-	// logs.Info("Resp is ", data.User.Branch.Country.DefaultCurrency)
-
 	return data, nil
 }
 
 func GetCustomerWithUsername(c *beego.Controller, req requests.GetCustomerWithUsernameRequest) (responses.CustomerResponseDTO, error) {
 	host, _ := beego.AppConfig.String("customerBaseUrl")
-
-	reqText, _ := json.Marshal(req)
-
-	logs.Info("Request to get Customer with username: ", string(reqText))
 
 	request := api.NewRequest(
 		host,
@@ -251,9 +195,10 @@ func GetCustomerWithUsername(c *beego.Controller, req requests.GetCustomerWithUs
 		Request: request,
 		Type_:   "params",
 	}
-	res, err := client.SendRequest()
+	res, err := client.SendRequest(c.Ctx.Request.Context())
 	if err != nil {
-		logs.Error("client.Error: %v", err)
+		observability.Logger(c.Ctx.Request.Context()).Error("GetCustomerWithUsername_failed")
+
 		setControllerJSON(c, err.Error())
 		return responses.CustomerResponseDTO{}, err
 	}
@@ -262,13 +207,6 @@ func GetCustomerWithUsername(c *beego.Controller, req requests.GetCustomerWithUs
 	if err != nil {
 		setControllerJSON(c, err.Error())
 		return responses.CustomerResponseDTO{}, err
-	}
-
-	var prettyJSON bytes.Buffer
-	if err := json.Indent(&prettyJSON, read, "", "  "); err != nil {
-		logs.Info("Raw response received is ", string(read))
-	} else {
-		logs.Info("Raw response received is \n", prettyJSON.String())
 	}
 	// data := map[string]interface{}{}
 	// var dataOri responses.UserOriResponseDTO
@@ -279,18 +217,11 @@ func GetCustomerWithUsername(c *beego.Controller, req requests.GetCustomerWithUs
 	}
 	setControllerJSON(c, data)
 
-	logs.Info("Resp is ", data)
-	// logs.Info("Resp is ", data.User.Branch.Country.DefaultCurrency)
-
 	return data, nil
 }
 
 func UpdateUserPassword(c *beego.Controller, req requests.UpdateUserPasswordRequest) (responses.UserResponseDTO, error) {
 	host, _ := beego.AppConfig.String("customerBaseUrl")
-
-	reqText, _ := json.Marshal(req)
-
-	logs.Info("Request to update User password: ", string(reqText))
 
 	request := api.NewRequest(
 		host,
@@ -309,9 +240,10 @@ func UpdateUserPassword(c *beego.Controller, req requests.UpdateUserPasswordRequ
 		Request: request,
 		Type_:   "params",
 	}
-	res, err := client.SendRequest()
+	res, err := client.SendRequest(c.Ctx.Request.Context())
 	if err != nil {
-		logs.Error("client.Error: %v", err)
+		observability.Logger(c.Ctx.Request.Context()).Error("UpdateUserPassword_failed")
+
 		setControllerJSON(c, err.Error())
 		return responses.UserResponseDTO{}, err
 	}
@@ -320,13 +252,6 @@ func UpdateUserPassword(c *beego.Controller, req requests.UpdateUserPasswordRequ
 	if err != nil {
 		setControllerJSON(c, err.Error())
 		return responses.UserResponseDTO{}, err
-	}
-
-	var prettyJSON bytes.Buffer
-	if err := json.Indent(&prettyJSON, read, "", "  "); err != nil {
-		logs.Info("Raw response received is ", string(read))
-	} else {
-		logs.Info("Raw response received is \n", prettyJSON.String())
 	}
 	// data := map[string]interface{}{}
 	// var dataOri responses.UserOriResponseDTO
@@ -337,18 +262,11 @@ func UpdateUserPassword(c *beego.Controller, req requests.UpdateUserPasswordRequ
 	}
 	setControllerJSON(c, data)
 
-	logs.Info("Resp is ", data)
-	// logs.Info("Resp is ", data.User.Branch.Country.DefaultCurrency)
-
 	return data, nil
 }
 
 func GetCurrency(c *beego.Controller, req requests.GetCurrencyRequest) (responses.CurrencyResponseDTO, error) {
 	host, _ := beego.AppConfig.String("systemBaseUrl")
-
-	reqText, _ := json.Marshal(req)
-
-	logs.Info("Request to get Customer: ", string(reqText))
 
 	request := api.NewRequest(
 		host,
@@ -360,9 +278,10 @@ func GetCurrency(c *beego.Controller, req requests.GetCurrencyRequest) (response
 		Request: request,
 		Type_:   "params",
 	}
-	res, err := client.SendRequest()
+	res, err := client.SendRequest(c.Ctx.Request.Context())
 	if err != nil {
-		logs.Error("client.Error: %v", err)
+		observability.Logger(c.Ctx.Request.Context()).Error("GetCurrency_failed")
+
 		setControllerJSON(c, err.Error())
 		return responses.CurrencyResponseDTO{}, err
 	}
@@ -371,13 +290,6 @@ func GetCurrency(c *beego.Controller, req requests.GetCurrencyRequest) (response
 	if err != nil {
 		setControllerJSON(c, err.Error())
 		return responses.CurrencyResponseDTO{}, err
-	}
-
-	var prettyJSON bytes.Buffer
-	if err := json.Indent(&prettyJSON, read, "", "  "); err != nil {
-		logs.Info("Raw response received is ", string(read))
-	} else {
-		logs.Info("Raw response received is \n", prettyJSON.String())
 	}
 	// data := map[string]interface{}{}
 	// var dataOri responses.UserOriResponseDTO
@@ -388,18 +300,11 @@ func GetCurrency(c *beego.Controller, req requests.GetCurrencyRequest) (response
 	}
 	setControllerJSON(c, data)
 
-	logs.Info("Resp is ", data)
-	// logs.Info("Resp is ", data.User.Branch.Country.DefaultCurrency)
-
 	return data, nil
 }
 
 func GetCountry(c *beego.Controller, req requests.GetCountryRequest) (responses.CountryResponseDTO, error) {
 	host, _ := beego.AppConfig.String("systemBaseUrl")
-
-	reqText, _ := json.Marshal(req)
-
-	logs.Info("Request to get Country: ", string(reqText))
 
 	request := api.NewRequest(
 		host,
@@ -411,9 +316,10 @@ func GetCountry(c *beego.Controller, req requests.GetCountryRequest) (responses.
 		Request: request,
 		Type_:   "params",
 	}
-	res, err := client.SendRequest()
+	res, err := client.SendRequest(c.Ctx.Request.Context())
 	if err != nil {
-		logs.Error("client.Error: %v", err)
+		observability.Logger(c.Ctx.Request.Context()).Error("GetCountry_failed")
+
 		setControllerJSON(c, err.Error())
 		return responses.CountryResponseDTO{}, err
 	}
@@ -422,13 +328,6 @@ func GetCountry(c *beego.Controller, req requests.GetCountryRequest) (responses.
 	if err != nil {
 		setControllerJSON(c, err.Error())
 		return responses.CountryResponseDTO{}, err
-	}
-
-	var prettyJSON bytes.Buffer
-	if err := json.Indent(&prettyJSON, read, "", "  "); err != nil {
-		logs.Info("Raw response received is ", string(read))
-	} else {
-		logs.Info("Raw response received is \n", prettyJSON.String())
 	}
 	// data := map[string]interface{}{}
 	// var dataOri responses.UserOriResponseDTO
@@ -439,18 +338,11 @@ func GetCountry(c *beego.Controller, req requests.GetCountryRequest) (responses.
 	}
 	setControllerJSON(c, data)
 
-	logs.Info("Resp is ", data)
-	// logs.Info("Resp is ", data.User.Branch.Country.DefaultCurrency)
-
 	return data, nil
 }
 
 func GetStatus(c *beego.Controller, req requests.GetStatusRequest) (responses.StatusResponseDTO, error) {
 	host, _ := beego.AppConfig.String("systemBaseUrl")
-
-	reqText, _ := json.Marshal(req)
-
-	logs.Info("Request to get Status: ", string(reqText))
 
 	request := api.NewRequest(
 		host,
@@ -462,9 +354,10 @@ func GetStatus(c *beego.Controller, req requests.GetStatusRequest) (responses.St
 		Request: request,
 		Type_:   "params",
 	}
-	res, err := client.SendRequest()
+	res, err := client.SendRequest(c.Ctx.Request.Context())
 	if err != nil {
-		logs.Error("client.Error: %v", err)
+		observability.Logger(c.Ctx.Request.Context()).Error("GetStatus_failed")
+
 		setControllerJSON(c, err.Error())
 		return responses.StatusResponseDTO{}, err
 	}
@@ -473,13 +366,6 @@ func GetStatus(c *beego.Controller, req requests.GetStatusRequest) (responses.St
 	if err != nil {
 		setControllerJSON(c, err.Error())
 		return responses.StatusResponseDTO{}, err
-	}
-
-	var prettyJSON bytes.Buffer
-	if err := json.Indent(&prettyJSON, read, "", "  "); err != nil {
-		logs.Info("Raw response received is ", string(read))
-	} else {
-		logs.Info("Raw response received is \n", prettyJSON.String())
 	}
 	// data := map[string]interface{}{}
 	// var dataOri responses.UserOriResponseDTO
@@ -490,18 +376,11 @@ func GetStatus(c *beego.Controller, req requests.GetStatusRequest) (responses.St
 	}
 	setControllerJSON(c, data)
 
-	logs.Info("Resp is ", data)
-	// logs.Info("Resp is ", data.User.Branch.Country.DefaultCurrency)
-
 	return data, nil
 }
 
 func GetItem(c *beego.Controller, req requests.GetItemRequest) (responses.ItemResponseDTO, error) {
 	host, _ := beego.AppConfig.String("itemsBaseUrl")
-
-	reqText, _ := json.Marshal(req)
-
-	logs.Info("Request to get Item: ", string(reqText))
 
 	request := api.NewRequest(
 		host,
@@ -513,9 +392,10 @@ func GetItem(c *beego.Controller, req requests.GetItemRequest) (responses.ItemRe
 		Request: request,
 		Type_:   "params",
 	}
-	res, err := client.SendRequest()
+	res, err := client.SendRequest(c.Ctx.Request.Context())
 	if err != nil {
-		logs.Error("client.Error: %v", err)
+		observability.Logger(c.Ctx.Request.Context()).Error("GetItem_failed")
+
 		setControllerJSON(c, err.Error())
 		return responses.ItemResponseDTO{}, err
 	}
@@ -524,13 +404,6 @@ func GetItem(c *beego.Controller, req requests.GetItemRequest) (responses.ItemRe
 	if err != nil {
 		setControllerJSON(c, err.Error())
 		return responses.ItemResponseDTO{}, err
-	}
-
-	var prettyJSON bytes.Buffer
-	if err := json.Indent(&prettyJSON, read, "", "  "); err != nil {
-		logs.Info("Raw response received is ", string(read))
-	} else {
-		logs.Info("Raw response received is \n", prettyJSON.String())
 	}
 	// data := map[string]interface{}{}
 	// var dataOri responses.UserOriResponseDTO
@@ -541,18 +414,11 @@ func GetItem(c *beego.Controller, req requests.GetItemRequest) (responses.ItemRe
 	}
 	setControllerJSON(c, data)
 
-	logs.Info("Resp is ", data)
-	// logs.Info("Resp is ", data.User.Branch.Country.DefaultCurrency)
-
 	return data, nil
 }
 
 func GetItemQuantity(c *beego.Controller, req requests.GetItemRequest) (responses.ItemQuantityResponseDTO, error) {
 	host, _ := beego.AppConfig.String("itemsBaseUrl")
-
-	reqText, _ := json.Marshal(req)
-
-	logs.Info("Request to get Item: ", string(reqText))
 
 	request := api.NewRequest(
 		host,
@@ -564,9 +430,10 @@ func GetItemQuantity(c *beego.Controller, req requests.GetItemRequest) (response
 		Request: request,
 		Type_:   "params",
 	}
-	res, err := client.SendRequest()
+	res, err := client.SendRequest(c.Ctx.Request.Context())
 	if err != nil {
-		logs.Error("client.Error: %v", err)
+		observability.Logger(c.Ctx.Request.Context()).Error("GetItemQuantity_failed")
+
 		setControllerJSON(c, err.Error())
 		return responses.ItemQuantityResponseDTO{}, err
 	}
@@ -575,13 +442,6 @@ func GetItemQuantity(c *beego.Controller, req requests.GetItemRequest) (response
 	if err != nil {
 		setControllerJSON(c, err.Error())
 		return responses.ItemQuantityResponseDTO{}, err
-	}
-
-	var prettyJSON bytes.Buffer
-	if err := json.Indent(&prettyJSON, read, "", "  "); err != nil {
-		logs.Info("Raw response received is ", string(read))
-	} else {
-		logs.Info("Raw response received is \n", prettyJSON.String())
 	}
 	// data := map[string]interface{}{}
 	// var dataOri responses.UserOriResponseDTO
@@ -592,18 +452,11 @@ func GetItemQuantity(c *beego.Controller, req requests.GetItemRequest) (response
 	}
 	setControllerJSON(c, data)
 
-	logs.Info("Resp is ", data)
-	// logs.Info("Resp is ", data.User.Branch.Country.DefaultCurrency)
-
 	return data, nil
 }
 
 func UpdateItemQuantity(c *beego.Controller, req requests.UpdateItemQuantityRequest) (responses.ItemResponseDTO, error) {
 	host, _ := beego.AppConfig.String("itemsBaseUrl")
-
-	reqText, _ := json.Marshal(req)
-
-	logs.Info("Request to update Item quantity: ", string(reqText))
 
 	request := api.NewRequest(
 		host,
@@ -617,9 +470,10 @@ func UpdateItemQuantity(c *beego.Controller, req requests.UpdateItemQuantityRequ
 		Request: request,
 		Type_:   "body",
 	}
-	res, err := client.SendRequest()
+	res, err := client.SendRequest(c.Ctx.Request.Context())
 	if err != nil {
-		logs.Error("client.Error: %v", err)
+		observability.Logger(c.Ctx.Request.Context()).Error("UpdateItemQuantity_failed")
+
 		setControllerJSON(c, err.Error())
 		return responses.ItemResponseDTO{}, err
 	}
@@ -628,13 +482,6 @@ func UpdateItemQuantity(c *beego.Controller, req requests.UpdateItemQuantityRequ
 	if err != nil {
 		setControllerJSON(c, err.Error())
 		return responses.ItemResponseDTO{}, err
-	}
-
-	var prettyJSON bytes.Buffer
-	if err := json.Indent(&prettyJSON, read, "", "  "); err != nil {
-		logs.Info("Raw response received is ", string(read))
-	} else {
-		logs.Info("Raw response received is \n", prettyJSON.String())
 	}
 	// data := map[string]interface{}{}
 	// var dataOri responses.UserOriResponseDTO
@@ -645,18 +492,11 @@ func UpdateItemQuantity(c *beego.Controller, req requests.UpdateItemQuantityRequ
 	}
 	setControllerJSON(c, data)
 
-	logs.Info("Resp is ", data)
-	// logs.Info("Resp is ", data.User.Branch.Country.DefaultCurrency)
-
 	return data, nil
 }
 
 func GetBiller(c *beego.Controller, req requests.GetBillerRequest) (responses.BillerResponseDTO, error) {
 	host, _ := beego.AppConfig.String("systemBaseUrl")
-
-	reqText, _ := json.Marshal(req)
-
-	logs.Info("Request to get Item: ", string(reqText))
 
 	request := api.NewRequest(
 		host,
@@ -668,9 +508,10 @@ func GetBiller(c *beego.Controller, req requests.GetBillerRequest) (responses.Bi
 		Request: request,
 		Type_:   "params",
 	}
-	res, err := client.SendRequest()
+	res, err := client.SendRequest(c.Ctx.Request.Context())
 	if err != nil {
-		logs.Error("client.Error: %v", err)
+		observability.Logger(c.Ctx.Request.Context()).Error("GetBiller_failed")
+
 		setControllerJSON(c, err.Error())
 		return responses.BillerResponseDTO{}, err
 	}
@@ -679,13 +520,6 @@ func GetBiller(c *beego.Controller, req requests.GetBillerRequest) (responses.Bi
 	if err != nil {
 		setControllerJSON(c, err.Error())
 		return responses.BillerResponseDTO{}, err
-	}
-
-	var prettyJSON bytes.Buffer
-	if err := json.Indent(&prettyJSON, read, "", "  "); err != nil {
-		logs.Info("Raw response received is ", string(read))
-	} else {
-		logs.Info("Raw response received is \n", prettyJSON.String())
 	}
 	// data := map[string]interface{}{}
 	// var dataOri responses.UserOriResponseDTO
@@ -696,18 +530,11 @@ func GetBiller(c *beego.Controller, req requests.GetBillerRequest) (responses.Bi
 	}
 	setControllerJSON(c, data)
 
-	logs.Info("Resp is ", data)
-	// logs.Info("Resp is ", data.User.Branch.Country.DefaultCurrency)
-
 	return data, nil
 }
 
 func GetService(c *beego.Controller, req requests.GetServiceRequest) (responses.ServiceResponseDTO, error) {
 	host, _ := beego.AppConfig.String("systemBaseUrl")
-
-	reqText, _ := json.Marshal(req)
-
-	logs.Info("Request to get Service: ", string(reqText))
 
 	request := api.NewRequest(
 		host,
@@ -719,9 +546,10 @@ func GetService(c *beego.Controller, req requests.GetServiceRequest) (responses.
 		Request: request,
 		Type_:   "params",
 	}
-	res, err := client.SendRequest()
+	res, err := client.SendRequest(c.Ctx.Request.Context())
 	if err != nil {
-		logs.Error("client.Error: %v", err)
+		observability.Logger(c.Ctx.Request.Context()).Error("GetService_failed")
+
 		setControllerJSON(c, err.Error())
 		return responses.ServiceResponseDTO{}, err
 	}
@@ -730,13 +558,6 @@ func GetService(c *beego.Controller, req requests.GetServiceRequest) (responses.
 	if err != nil {
 		setControllerJSON(c, err.Error())
 		return responses.ServiceResponseDTO{}, err
-	}
-
-	var prettyJSON bytes.Buffer
-	if err := json.Indent(&prettyJSON, read, "", "  "); err != nil {
-		logs.Info("Raw response received is ", string(read))
-	} else {
-		logs.Info("Raw response received is \n", prettyJSON.String())
 	}
 	// data := map[string]interface{}{}
 	// var dataOri responses.UserOriResponseDTO
@@ -747,18 +568,11 @@ func GetService(c *beego.Controller, req requests.GetServiceRequest) (responses.
 	}
 	setControllerJSON(c, data)
 
-	logs.Info("Resp is ", data)
-	// logs.Info("Resp is ", data.User.Branch.Country.DefaultCurrency)
-
 	return data, nil
 }
 
 func GetOperator(c *beego.Controller, req requests.GetOperatorRequest) (responses.OperatorResponseDTO, error) {
 	host, _ := beego.AppConfig.String("systemBaseUrl")
-
-	reqText, _ := json.Marshal(req)
-
-	logs.Info("Request to get Operator: ", string(reqText))
 
 	request := api.NewRequest(
 		host,
@@ -770,9 +584,10 @@ func GetOperator(c *beego.Controller, req requests.GetOperatorRequest) (response
 		Request: request,
 		Type_:   "params",
 	}
-	res, err := client.SendRequest()
+	res, err := client.SendRequest(c.Ctx.Request.Context())
 	if err != nil {
-		logs.Error("client.Error: %v", err)
+		observability.Logger(c.Ctx.Request.Context()).Error("GetOperator_failed")
+
 		setControllerJSON(c, err.Error())
 		return responses.OperatorResponseDTO{}, err
 	}
@@ -781,13 +596,6 @@ func GetOperator(c *beego.Controller, req requests.GetOperatorRequest) (response
 	if err != nil {
 		setControllerJSON(c, err.Error())
 		return responses.OperatorResponseDTO{}, err
-	}
-
-	var prettyJSON bytes.Buffer
-	if err := json.Indent(&prettyJSON, read, "", "  "); err != nil {
-		logs.Info("Raw response received is ", string(read))
-	} else {
-		logs.Info("Raw response received is \n", prettyJSON.String())
 	}
 	// data := map[string]interface{}{}
 	// var dataOri responses.UserOriResponseDTO
@@ -798,16 +606,11 @@ func GetOperator(c *beego.Controller, req requests.GetOperatorRequest) (response
 	}
 	setControllerJSON(c, data)
 
-	logs.Info("Resp is ", data)
-	// logs.Info("Resp is ", data.User.Branch.Country.DefaultCurrency)
-
 	return data, nil
 }
 
 func GetServices(c *beego.Controller) (responses.ServicesResponseDTO, error) {
 	host, _ := beego.AppConfig.String("itemsBaseUrl")
-
-	logs.Info("Request to get Service")
 
 	request := api.NewRequest(
 		host,
@@ -819,9 +622,10 @@ func GetServices(c *beego.Controller) (responses.ServicesResponseDTO, error) {
 		Request: request,
 		Type_:   "params",
 	}
-	res, err := client.SendRequest()
+	res, err := client.SendRequest(c.Ctx.Request.Context())
 	if err != nil {
-		logs.Error("client.Error: %v", err)
+		observability.Logger(c.Ctx.Request.Context()).Error("GetServices_failed")
+
 		setControllerJSON(c, err.Error())
 		return responses.ServicesResponseDTO{}, err
 	}
@@ -830,13 +634,6 @@ func GetServices(c *beego.Controller) (responses.ServicesResponseDTO, error) {
 	if err != nil {
 		setControllerJSON(c, err.Error())
 		return responses.ServicesResponseDTO{}, err
-	}
-
-	var prettyJSON bytes.Buffer
-	if err := json.Indent(&prettyJSON, read, "", "  "); err != nil {
-		logs.Info("Raw response received is ", string(read))
-	} else {
-		logs.Info("Raw response received is \n", prettyJSON.String())
 	}
 	// data := map[string]interface{}{}
 	// var dataOri responses.UserOriResponseDTO
@@ -847,16 +644,11 @@ func GetServices(c *beego.Controller) (responses.ServicesResponseDTO, error) {
 	}
 	setControllerJSON(c, data)
 
-	logs.Info("Resp is ", data)
-	// logs.Info("Resp is ", data.User.Branch.Country.DefaultCurrency)
-
 	return data, nil
 }
 
 func GetBillers(c *beego.Controller) (responses.BillersResponseDTO, error) {
 	host, _ := beego.AppConfig.String("systemBaseUrl")
-
-	logs.Info("Request to get Billers")
 
 	request := api.NewRequest(
 		host,
@@ -868,9 +660,10 @@ func GetBillers(c *beego.Controller) (responses.BillersResponseDTO, error) {
 		Request: request,
 		Type_:   "params",
 	}
-	res, err := client.SendRequest()
+	res, err := client.SendRequest(c.Ctx.Request.Context())
 	if err != nil {
-		logs.Error("client.Error: %v", err)
+		observability.Logger(c.Ctx.Request.Context()).Error("GetBillers_failed")
+
 		setControllerJSON(c, err.Error())
 		return responses.BillersResponseDTO{}, err
 	}
@@ -880,13 +673,6 @@ func GetBillers(c *beego.Controller) (responses.BillersResponseDTO, error) {
 		setControllerJSON(c, err.Error())
 		return responses.BillersResponseDTO{}, err
 	}
-
-	var prettyJSON bytes.Buffer
-	if err := json.Indent(&prettyJSON, read, "", "  "); err != nil {
-		logs.Info("Raw response received is ", string(read))
-	} else {
-		logs.Info("Raw response received is \n", prettyJSON.String())
-	}
 	// data := map[string]interface{}{}
 	// var dataOri responses.UserOriResponseDTO
 	var data responses.BillersResponseDTO
@@ -895,9 +681,6 @@ func GetBillers(c *beego.Controller) (responses.BillersResponseDTO, error) {
 		return responses.BillersResponseDTO{}, err
 	}
 	setControllerJSON(c, data)
-
-	logs.Info("Resp is ", data)
-	// logs.Info("Resp is ", data.User.Branch.Country.DefaultCurrency)
 
 	return data, nil
 }

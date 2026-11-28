@@ -1,14 +1,15 @@
 package models
 
 import (
+	"context"
 	"errors"
-	"fmt"
 	"reflect"
 	"strings"
 	"time"
 
+	"transaction_service/internal/observability"
+
 	"github.com/beego/beego/v2/client/orm"
-	"github.com/beego/beego/v2/core/logs"
 )
 
 type Order_items struct {
@@ -35,28 +36,31 @@ func init() {
 
 // AddOrder_items insert a new Order_items into database and returns
 // last inserted Id on success.
-func AddOrder_items(m *Order_items) (id int64, err error) {
+func AddOrder_items(ctx context.Context, m *Order_items) (id int64, err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
-	id, err = o.Insert(m)
+	id, err = o.InsertWithCtx(ctx, m)
+	observability.Mutation(ctx, "AddOrder_items", "order_item_id", m.OrderItemId, err)
 	return
 }
 
 // GetOrder_itemsById retrieves Order_items by Id. Returns error if
 // Id doesn't exist
-func GetOrder_itemsById(id int64) (v *Order_items, err error) {
+func GetOrder_itemsById(ctx context.Context, id int64) (v *Order_items, err error) {
 	o := orm.NewOrm()
 	v = &Order_items{OrderItemId: id}
-	if err = o.QueryTable(new(Order_items)).Filter("OrderItemId", id).RelatedSel().One(v); err == nil {
+	if err = o.QueryTable(new(Order_items)).Filter("OrderItemId", id).RelatedSel().OneWithCtx(ctx, v); err == nil {
 		return v, nil
 	}
 	return nil, err
 }
 
-func GetOrder_itemsByOrder(order Orders) (q *[]Order_items, err error) {
+func GetOrder_itemsByOrder(ctx context.Context, order Orders) (q *[]Order_items, err error) {
 	o := orm.NewOrm()
 	v := []Order_items{}
-	if _, err := o.QueryTable(new(Order_items)).Filter("Order", order).RelatedSel().All(&v); err == nil {
-		logs.Info("Order_items: ", v)
+	if _, err := o.QueryTable(new(Order_items)).Filter("Order", order).RelatedSel().AllWithCtx(ctx, &v); err == nil {
 		return &v, nil
 	}
 	return nil, err
@@ -64,7 +68,7 @@ func GetOrder_itemsByOrder(order Orders) (q *[]Order_items, err error) {
 
 // GetAllOrder_items retrieves all Order_items matches certain condition. Returns empty list if
 // no records exist
-func GetAllOrder_items(query map[string]string, fields []string, sortby []string, order []string,
+func GetAllOrder_items(ctx context.Context, query map[string]string, fields []string, sortby []string, order []string,
 	offset int64, limit int64) (ml []interface{}, err error) {
 	o := orm.NewOrm()
 	qs := o.QueryTable(new(Order_items))
@@ -115,7 +119,7 @@ func GetAllOrder_items(query map[string]string, fields []string, sortby []string
 
 	var l []Order_items
 	qs = qs.OrderBy(sortFields...).RelatedSel()
-	if _, err = qs.Limit(limit, offset).All(&l, fields...); err == nil {
+	if _, err = qs.Limit(limit, offset).AllWithCtx(ctx, &l, fields...); err == nil {
 		if len(fields) == 0 {
 			for _, v := range l {
 				ml = append(ml, v)
@@ -138,30 +142,32 @@ func GetAllOrder_items(query map[string]string, fields []string, sortby []string
 
 // UpdateOrder_items updates Order_items by Id and returns error if
 // the record to be updated doesn't exist
-func UpdateOrder_itemsById(m *Order_items) (err error) {
+func UpdateOrder_itemsById(ctx context.Context, m *Order_items) (err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
 	v := Order_items{OrderItemId: m.OrderItemId}
 	// ascertain id exists in the database
-	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Update(m); err == nil {
-			fmt.Println("Number of records updated in database:", num)
-		}
+	if err = o.ReadWithCtx(ctx, &v); err == nil {
+		_, err = o.UpdateWithCtx(ctx, m)
 	}
+	observability.Mutation(ctx, "UpdateOrder_itemsById", "order_item_id", m.OrderItemId, err)
 	return
 }
 
 // DeleteOrder_items deletes Order_items by Id and returns error if
 // the record to be deleted doesn't exist
-func DeleteOrder_items(id int64) (err error) {
+func DeleteOrder_items(ctx context.Context, id int64) (err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
 	v := Order_items{OrderItemId: id}
 	// ascertain id exists in the database
-	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Delete(&Order_items{OrderItemId: id}); err == nil {
-			fmt.Println("Number of records deleted in database:", num)
-		}
+	if err = o.ReadWithCtx(ctx, &v); err == nil {
+		_, err = o.DeleteWithCtx(ctx, &Order_items{OrderItemId: id})
 	}
+	observability.Mutation(ctx, "DeleteOrder_items", "order_item_id", id, err)
 	return
 }

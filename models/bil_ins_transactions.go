@@ -1,14 +1,15 @@
 package models
 
 import (
+	"context"
 	"errors"
-	"fmt"
 	"reflect"
 	"strings"
 	"time"
 
+	"transaction_service/internal/observability"
+
 	"github.com/beego/beego/v2/client/orm"
-	"github.com/beego/beego/v2/core/logs"
 )
 
 type Bil_ins_transactions struct {
@@ -37,18 +38,22 @@ func init() {
 
 // AddBil_ins_transactions insert a new Bil_ins_transactions into database and returns
 // last inserted Id on success.
-func AddBil_ins_transactions(m *Bil_ins_transactions) (id int64, err error) {
+func AddBil_ins_transactions(ctx context.Context, m *Bil_ins_transactions) (id int64, err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
-	id, err = o.Insert(m)
+	id, err = o.InsertWithCtx(ctx, m)
+	observability.Mutation(ctx, "AddBil_ins_transactions", "transaction_id", m.BilInsTransactionId, err)
 	return
 }
 
 // GetBil_ins_transactionsById retrieves Bil_ins_transactions by Id. Returns error if
 // Id doesn't exist
-func GetBil_ins_transactionsById(id int64) (v *Bil_ins_transactions, err error) {
+func GetBil_ins_transactionsById(ctx context.Context, id int64) (v *Bil_ins_transactions, err error) {
 	o := orm.NewOrm()
 	v = &Bil_ins_transactions{BilInsTransactionId: id}
-	if err = o.QueryTable(new(Bil_ins_transactions)).Filter("BilInsTransactionId", id).RelatedSel().One(v); err == nil {
+	if err = o.QueryTable(new(Bil_ins_transactions)).Filter("BilInsTransactionId", id).RelatedSel().OneWithCtx(ctx, v); err == nil {
 		return v, nil
 	}
 	return nil, err
@@ -56,7 +61,7 @@ func GetBil_ins_transactionsById(id int64) (v *Bil_ins_transactions, err error) 
 
 // GetAllBil_ins_transactions retrieves all Bil_ins_transactions matches certain condition. Returns empty list if
 // no records exist
-func GetAllBil_ins_transactions(query map[string]string, fields []string, sortby []string, order []string,
+func GetAllBil_ins_transactions(ctx context.Context, query map[string]string, fields []string, sortby []string, order []string,
 	offset int64, limit int64) (ml []interface{}, err error) {
 	o := orm.NewOrm()
 	qs := o.QueryTable(new(Bil_ins_transactions))
@@ -66,12 +71,12 @@ func GetAllBil_ins_transactions(query map[string]string, fields []string, sortby
 		if strings.HasSuffix(k, "__in") {
 			// split by comma into slice
 			items := strings.Split(v, ",")
-			logs.Info("Items are: ", v)
+
 			// trim spaces
 			for i := range items {
 				items[i] = strings.TrimSpace(items[i])
 			}
-			logs.Info("Items after trim are: ", items)
+
 			k = strings.Replace(k, ".", "__", -1)
 			qs = qs.Filter(k, items) // []string passed here ✅
 		} else {
@@ -120,34 +125,32 @@ func GetAllBil_ins_transactions(query map[string]string, fields []string, sortby
 
 	var l []Bil_ins_transactions
 	qs = qs.OrderBy(sortFields...).RelatedSel()
-	if _, err = qs.Limit(limit, offset).All(&l, fields...); err == nil {
-		logs.Info("ORM Fetched records: ", len(l))
-		logs.Info("ORM Records: ", l)
+	if _, err = qs.Limit(limit, offset).AllWithCtx(ctx, &l, fields...); err == nil {
 		if len(fields) == 0 {
 			for _, v := range l {
 				// Load related fields as needed
-				o.LoadRelated(&v, "BilTransactionId")
+				o.LoadRelatedWithCtx(ctx, &v, "BilTransactionId")
 				if v.BilTransactionId != nil {
-					o.LoadRelated(v.BilTransactionId, "TransactionBy")
-					o.LoadRelated(v.BilTransactionId, "Service")
-					o.LoadRelated(v.BilTransactionId, "Request")
-					o.LoadRelated(v.BilTransactionId, "Status")
+					o.LoadRelatedWithCtx(ctx, v.BilTransactionId, "TransactionBy")
+					o.LoadRelatedWithCtx(ctx, v.BilTransactionId, "Service")
+					o.LoadRelatedWithCtx(ctx, v.BilTransactionId, "Request")
+					o.LoadRelatedWithCtx(ctx, v.BilTransactionId, "Status")
 				}
-				o.LoadRelated(&v, "Biller")
+				o.LoadRelatedWithCtx(ctx, &v, "Biller")
 				ml = append(ml, v)
 			}
 		} else {
 			// trim unused fields
 			for _, v := range l {
 				// Load related fields as needed
-				o.LoadRelated(&v, "BilTransactionId")
+				o.LoadRelatedWithCtx(ctx, &v, "BilTransactionId")
 				if v.BilTransactionId != nil {
-					o.LoadRelated(v.BilTransactionId, "TransactionBy")
-					o.LoadRelated(v.BilTransactionId, "Service")
-					o.LoadRelated(v.BilTransactionId, "Request")
-					o.LoadRelated(v.BilTransactionId, "Status")
+					o.LoadRelatedWithCtx(ctx, v.BilTransactionId, "TransactionBy")
+					o.LoadRelatedWithCtx(ctx, v.BilTransactionId, "Service")
+					o.LoadRelatedWithCtx(ctx, v.BilTransactionId, "Request")
+					o.LoadRelatedWithCtx(ctx, v.BilTransactionId, "Status")
 				}
-				o.LoadRelated(&v, "Biller")
+				o.LoadRelatedWithCtx(ctx, &v, "Biller")
 				m := make(map[string]interface{})
 				val := reflect.ValueOf(v)
 				for _, fname := range fields {
@@ -163,30 +166,32 @@ func GetAllBil_ins_transactions(query map[string]string, fields []string, sortby
 
 // UpdateBil_ins_transactions updates Bil_ins_transactions by Id and returns error if
 // the record to be updated doesn't exist
-func UpdateBil_ins_transactionsById(m *Bil_ins_transactions) (err error) {
+func UpdateBil_ins_transactionsById(ctx context.Context, m *Bil_ins_transactions) (err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
 	v := Bil_ins_transactions{BilInsTransactionId: m.BilInsTransactionId}
 	// ascertain id exists in the database
-	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Update(m); err == nil {
-			fmt.Println("Number of records updated in database:", num)
-		}
+	if err = o.ReadWithCtx(ctx, &v); err == nil {
+		_, err = o.UpdateWithCtx(ctx, m)
 	}
+	observability.Mutation(ctx, "UpdateBil_ins_transactionsById", "transaction_id", m.BilInsTransactionId, err)
 	return
 }
 
 // DeleteBil_ins_transactions deletes Bil_ins_transactions by Id and returns error if
 // the record to be deleted doesn't exist
-func DeleteBil_ins_transactions(id int64) (err error) {
+func DeleteBil_ins_transactions(ctx context.Context, id int64) (err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
 	v := Bil_ins_transactions{BilInsTransactionId: id}
 	// ascertain id exists in the database
-	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Delete(&Bil_ins_transactions{BilInsTransactionId: id}); err == nil {
-			fmt.Println("Number of records deleted in database:", num)
-		}
+	if err = o.ReadWithCtx(ctx, &v); err == nil {
+		_, err = o.DeleteWithCtx(ctx, &Bil_ins_transactions{BilInsTransactionId: id})
 	}
+	observability.Mutation(ctx, "DeleteBil_ins_transactions", "transaction_id", id, err)
 	return
 }

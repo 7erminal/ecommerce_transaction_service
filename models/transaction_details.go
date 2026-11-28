@@ -1,11 +1,13 @@
 package models
 
 import (
+	"context"
 	"errors"
-	"fmt"
 	"reflect"
 	"strings"
 	"time"
+
+	"transaction_service/internal/observability"
 
 	"github.com/beego/beego/v2/client/orm"
 )
@@ -34,18 +36,22 @@ func init() {
 
 // AddTransaction_details insert a new Transaction_details into database and returns
 // last inserted Id on success.
-func AddTransaction_details(m *Transaction_details) (id int64, err error) {
+func AddTransaction_details(ctx context.Context, m *Transaction_details) (id int64, err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
-	id, err = o.Insert(m)
+	id, err = o.InsertWithCtx(ctx, m)
+	observability.Mutation(ctx, "AddTransaction_details", "transaction_detail_id", m.TransactionDetailId, err)
 	return
 }
 
 // GetTransaction_detailsById retrieves Transaction_details by Id. Returns error if
 // Id doesn't exist
-func GetTransaction_detailsById(id int64) (v *Transaction_details, err error) {
+func GetTransaction_detailsById(ctx context.Context, id int64) (v *Transaction_details, err error) {
 	o := orm.NewOrm()
 	v = &Transaction_details{TransactionDetailId: id}
-	if err = o.QueryTable(new(Transaction_details)).Filter("TransactionId", id).RelatedSel().One(v); err == nil {
+	if err = o.QueryTable(new(Transaction_details)).Filter("TransactionId", id).RelatedSel().OneWithCtx(ctx, v); err == nil {
 		return v, nil
 	}
 	return nil, err
@@ -53,10 +59,10 @@ func GetTransaction_detailsById(id int64) (v *Transaction_details, err error) {
 
 // GetTransaction_detailsByTransactionId retrieves Transaction_details by Id. Returns error if
 // Id doesn't exist
-func GetTransaction_detailsByTransaction(id *Transactions) (v *Transaction_details, err error) {
+func GetTransaction_detailsByTransaction(ctx context.Context, id *Transactions) (v *Transaction_details, err error) {
 	o := orm.NewOrm()
 	v = &Transaction_details{TransactionId: id}
-	if err = o.QueryTable(new(Transaction_details)).Filter("TransactionId", id).RelatedSel().One(v); err == nil {
+	if err = o.QueryTable(new(Transaction_details)).Filter("TransactionId", id).RelatedSel().OneWithCtx(ctx, v); err == nil {
 		return v, nil
 	}
 	return nil, err
@@ -64,7 +70,7 @@ func GetTransaction_detailsByTransaction(id *Transactions) (v *Transaction_detai
 
 // GetAllTransaction_details retrieves all Transaction_details matches certain condition. Returns empty list if
 // no records exist
-func GetAllTransaction_details(query map[string]string, fields []string, sortby []string, order []string,
+func GetAllTransaction_details(ctx context.Context, query map[string]string, fields []string, sortby []string, order []string,
 	offset int64, limit int64) (ml []interface{}, err error) {
 	o := orm.NewOrm()
 	qs := o.QueryTable(new(Transaction_details))
@@ -115,7 +121,7 @@ func GetAllTransaction_details(query map[string]string, fields []string, sortby 
 
 	var l []Transaction_details
 	qs = qs.OrderBy(sortFields...).RelatedSel()
-	if _, err = qs.Limit(limit, offset).All(&l, fields...); err == nil {
+	if _, err = qs.Limit(limit, offset).AllWithCtx(ctx, &l, fields...); err == nil {
 		if len(fields) == 0 {
 			for _, v := range l {
 				ml = append(ml, v)
@@ -138,30 +144,32 @@ func GetAllTransaction_details(query map[string]string, fields []string, sortby 
 
 // UpdateTransaction_details updates Transaction_details by Id and returns error if
 // the record to be updated doesn't exist
-func UpdateTransaction_detailsById(m *Transaction_details) (err error) {
+func UpdateTransaction_detailsById(ctx context.Context, m *Transaction_details) (err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
 	v := Transaction_details{TransactionDetailId: m.TransactionDetailId}
 	// ascertain id exists in the database
-	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Update(m); err == nil {
-			fmt.Println("Number of records updated in database:", num)
-		}
+	if err = o.ReadWithCtx(ctx, &v); err == nil {
+		_, err = o.UpdateWithCtx(ctx, m)
 	}
+	observability.Mutation(ctx, "UpdateTransaction_detailsById", "transaction_detail_id", m.TransactionDetailId, err)
 	return
 }
 
 // DeleteTransaction_details deletes Transaction_details by Id and returns error if
 // the record to be deleted doesn't exist
-func DeleteTransaction_details(id int64) (err error) {
+func DeleteTransaction_details(ctx context.Context, id int64) (err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
 	v := Transaction_details{TransactionDetailId: id}
 	// ascertain id exists in the database
-	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Delete(&Transaction_details{TransactionDetailId: id}); err == nil {
-			fmt.Println("Number of records deleted in database:", num)
-		}
+	if err = o.ReadWithCtx(ctx, &v); err == nil {
+		_, err = o.DeleteWithCtx(ctx, &Transaction_details{TransactionDetailId: id})
 	}
+	observability.Mutation(ctx, "DeleteTransaction_details", "transaction_detail_id", id, err)
 	return
 }

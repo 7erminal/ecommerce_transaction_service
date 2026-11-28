@@ -1,11 +1,13 @@
 package models
 
 import (
+	"context"
 	"errors"
-	"fmt"
 	"reflect"
 	"strings"
 	"time"
+
+	"transaction_service/internal/observability"
 
 	"github.com/beego/beego/v2/client/orm"
 )
@@ -27,27 +29,30 @@ func init() {
 
 // AddStatus_codes insert a new Status_codes into database and returns
 // last inserted Id on success.
-func AddStatus_codes(m *Status_codes) (id int64, err error) {
+func AddStatus_codes(ctx context.Context, m *Status_codes) (id int64, err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
-	id, err = o.Insert(m)
+	id, err = o.InsertWithCtx(ctx, m)
 	return
 }
 
 // GetStatus_codesById retrieves Status_codes by Id. Returns error if
 // Id doesn't exist
-func GetStatus_codesById(id int64) (v *Status_codes, err error) {
+func GetStatus_codesById(ctx context.Context, id int64) (v *Status_codes, err error) {
 	o := orm.NewOrm()
 	v = &Status_codes{StatusId: id}
-	if err = o.QueryTable(new(Status_codes)).Filter("StatusId", id).RelatedSel().One(v); err == nil {
+	if err = o.QueryTable(new(Status_codes)).Filter("StatusId", id).RelatedSel().OneWithCtx(ctx, v); err == nil {
 		return v, nil
 	}
 	return nil, err
 }
 
-func GetStatus_codesByCode(code string) (v *Status_codes, err error) {
+func GetStatus_codesByCode(ctx context.Context, code string) (v *Status_codes, err error) {
 	o := orm.NewOrm()
 	v = &Status_codes{StatusCode: code}
-	if err = o.QueryTable(new(Status_codes)).Filter("StatusCode", code).RelatedSel().One(v); err == nil {
+	if err = o.QueryTable(new(Status_codes)).Filter("StatusCode", code).RelatedSel().OneWithCtx(ctx, v); err == nil {
 		return v, nil
 	}
 	return nil, err
@@ -55,7 +60,7 @@ func GetStatus_codesByCode(code string) (v *Status_codes, err error) {
 
 // GetAllStatus_codes retrieves all Status_codes matches certain condition. Returns empty list if
 // no records exist
-func GetAllStatus_codes(query map[string]string, fields []string, sortby []string, order []string,
+func GetAllStatus_codes(ctx context.Context, query map[string]string, fields []string, sortby []string, order []string,
 	offset int64, limit int64) (ml []interface{}, err error) {
 	o := orm.NewOrm()
 	qs := o.QueryTable(new(Status_codes))
@@ -106,7 +111,7 @@ func GetAllStatus_codes(query map[string]string, fields []string, sortby []strin
 
 	var l []Status_codes
 	qs = qs.OrderBy(sortFields...).RelatedSel()
-	if _, err = qs.Limit(limit, offset).All(&l, fields...); err == nil {
+	if _, err = qs.Limit(limit, offset).AllWithCtx(ctx, &l, fields...); err == nil {
 		if len(fields) == 0 {
 			for _, v := range l {
 				ml = append(ml, v)
@@ -129,30 +134,30 @@ func GetAllStatus_codes(query map[string]string, fields []string, sortby []strin
 
 // UpdateStatus_codes updates Status_codes by Id and returns error if
 // the record to be updated doesn't exist
-func UpdateStatus_codesById(m *Status_codes) (err error) {
+func UpdateStatus_codesById(ctx context.Context, m *Status_codes) (err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
 	v := Status_codes{StatusId: m.StatusId}
 	// ascertain id exists in the database
-	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Update(m); err == nil {
-			fmt.Println("Number of records updated in database:", num)
-		}
+	if err = o.ReadWithCtx(ctx, &v); err == nil {
+		_, err = o.UpdateWithCtx(ctx, m)
 	}
 	return
 }
 
 // DeleteStatus_codes deletes Status_codes by Id and returns error if
 // the record to be deleted doesn't exist
-func DeleteStatus_codes(id int64) (err error) {
+func DeleteStatus_codes(ctx context.Context, id int64) (err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
 	v := Status_codes{StatusId: id}
 	// ascertain id exists in the database
-	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Delete(&Status_codes{StatusId: id}); err == nil {
-			fmt.Println("Number of records deleted in database:", num)
-		}
+	if err = o.ReadWithCtx(ctx, &v); err == nil {
+		_, err = o.DeleteWithCtx(ctx, &Status_codes{StatusId: id})
 	}
 	return
 }

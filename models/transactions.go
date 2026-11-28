@@ -1,14 +1,16 @@
 package models
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"reflect"
 	"strings"
 	"time"
 
+	"transaction_service/internal/observability"
+
 	"github.com/beego/beego/v2/client/orm"
-	"github.com/beego/beego/v2/core/logs"
 	"github.com/google/uuid"
 )
 
@@ -36,12 +38,16 @@ func init() {
 
 // AddTransactions insert a new Transactions into database and returns
 // last inserted Id on success.
-func AddTransactions(m *Transactions) (id int64, err error) {
+func AddTransactions(ctx context.Context, m *Transactions) (id int64, err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	if m.TransactionId == "" {
 		m.TransactionId = generateTransactionID()
 	}
 	o := orm.NewOrm()
-	id, err = o.Insert(m)
+	id, err = o.InsertWithCtx(ctx, m)
+	observability.Mutation(ctx, "AddTransactions", "transaction_id", m.TransactionId, err)
 	return
 }
 
@@ -58,28 +64,24 @@ func generateTransactionID() string {
 
 // GetTransactionsById retrieves Transactions by Id. Returns error if
 // Id doesn't exist
-func GetTransactionsById(id string) (v *Transactions, err error) {
+func GetTransactionsById(ctx context.Context, id string) (v *Transactions, err error) {
 	o := orm.NewOrm()
 	qs := o.QueryTable(new(Transactions))
 
 	v = &Transactions{TransactionId: id}
-	logs.Info("About to get transaction details...")
-	if err = qs.Filter("TransactionId", id).RelatedSel().One(v); err == nil {
+
+	if err = qs.Filter("TransactionId", id).RelatedSel().OneWithCtx(ctx, v); err == nil {
 		// q := Transactions{TransactionId: id}
 
-		_, err = o.LoadRelated(v.Order, "OrderDetails")
+		_, err = o.LoadRelatedWithCtx(ctx, v.Order, "OrderDetails")
 		if err == nil {
-			logs.Info("No error. Continue to loop through orders ", v.Order)
 		} else {
-			logs.Error("Error loading related..", err.Error())
+			observability.Logger(ctx).Error("GetTransactionsById_failed")
 		}
 
 		// v.Order = &v.Order
 
-		fmt.Printf("Order details are: %+v\n", v.Order.OrderDetails)
-
 		// for _, orderD := range v.Order.OrderDetails {
-		// 	logs.Info("Each order detail is ", orderD)
 		// }
 
 		return v, nil
@@ -89,10 +91,10 @@ func GetTransactionsById(id string) (v *Transactions, err error) {
 
 // GetOrdersById retrieves Orders by Id. Returns error if
 // Id doesn't exist
-func GetTransactionsByUser(id int64) (v *[]Transactions, err error) {
+func GetTransactionsByUser(ctx context.Context, id int64) (v *[]Transactions, err error) {
 	o := orm.NewOrm()
 	v = &[]Transactions{}
-	if _, err = o.QueryTable(new(Transactions)).Filter("Order__CreatedBy__UserId", id).RelatedSel().All(v); err == nil {
+	if _, err = o.QueryTable(new(Transactions)).Filter("Order__CreatedBy__UserId", id).RelatedSel().AllWithCtx(ctx, v); err == nil {
 		return v, nil
 	}
 	return nil, err
@@ -100,10 +102,10 @@ func GetTransactionsByUser(id int64) (v *[]Transactions, err error) {
 
 // GetOrdersById retrieves Orders by Id. Returns error if
 // Id doesn't exist
-func GetTransactionsByUserWithDate(id int64, fromDate time.Time, toDate time.Time) (v *[]Transactions, err error) {
+func GetTransactionsByUserWithDate(ctx context.Context, id int64, fromDate time.Time, toDate time.Time) (v *[]Transactions, err error) {
 	o := orm.NewOrm()
 	v = &[]Transactions{}
-	if _, err = o.QueryTable(new(Transactions)).Filter("Order__CreatedBy__UserId", id).Filter("DateCreated__gte", fromDate).Filter("DateCreated__lte", toDate).RelatedSel().All(v); err == nil {
+	if _, err = o.QueryTable(new(Transactions)).Filter("Order__CreatedBy__UserId", id).Filter("DateCreated__gte", fromDate).Filter("DateCreated__lte", toDate).RelatedSel().AllWithCtx(ctx, v); err == nil {
 		return v, nil
 	}
 	return nil, err
@@ -111,10 +113,10 @@ func GetTransactionsByUserWithDate(id int64, fromDate time.Time, toDate time.Tim
 
 // GetOrdersById retrieves Orders by Id. Returns error if
 // Id doesn't exist
-func GetTransactionsByUserWithLimit(id int64, limit int) (v *[]Transactions, err error) {
+func GetTransactionsByUserWithLimit(ctx context.Context, id int64, limit int) (v *[]Transactions, err error) {
 	o := orm.NewOrm()
 	v = &[]Transactions{}
-	if _, err = o.QueryTable(new(Transactions)).Filter("Order__CreatedBy__UserId", id).RelatedSel().Limit(limit).All(v); err == nil {
+	if _, err = o.QueryTable(new(Transactions)).Filter("Order__CreatedBy__UserId", id).RelatedSel().Limit(limit).AllWithCtx(ctx, v); err == nil {
 		return v, nil
 	}
 	return nil, err
@@ -122,12 +124,10 @@ func GetTransactionsByUserWithLimit(id int64, limit int) (v *[]Transactions, err
 
 // GetAllTransactions retrieves all Transactions matches certain condition. Returns empty list if
 // no records exist
-func GetAllTransactions(query map[string]string, fields []string, sortby []string, order []string,
+func GetAllTransactions(ctx context.Context, query map[string]string, fields []string, sortby []string, order []string,
 	offset int64, limit int64, search map[string]string) (ml []interface{}, err error) {
 	o := orm.NewOrm()
 	qs := o.QueryTable(new(Transactions))
-
-	logs.Info("Getting all transactions")
 
 	if len(search) > 0 {
 		cond := orm.NewCondition()
@@ -137,21 +137,19 @@ func GetAllTransactions(query map[string]string, fields []string, sortby []strin
 			if strings.Contains(k, "isnull") {
 				qs = qs.Filter(k, (v == "true" || v == "1"))
 			} else {
-				logs.Info("Adding or statement")
 				cond = cond.Or(k+"__icontains", v)
 
 				// qs = qs.Filter(k+"__icontains", v)
-
 			}
 		}
-		logs.Info("Condition set ", qs)
+
 		qs = qs.SetCond(cond)
 	}
 	// query k=v
 	for k, v := range query {
 		// rewrite dot-notation to Object__Attribute
 		k = strings.Replace(k, ".", "__", -1)
-		logs.Info("Modified query is ", k, " and ", v)
+
 		if strings.Contains(k, "isnull") {
 			qs = qs.Filter(k, (v == "true" || v == "1"))
 		} else {
@@ -199,49 +197,33 @@ func GetAllTransactions(query map[string]string, fields []string, sortby []strin
 
 	var l []Transactions
 	qs = qs.OrderBy(sortFields...).RelatedSel()
-	if _, err = qs.Limit(limit, offset).All(&l, fields...); err == nil {
-		logs.Info("Data fetched ", qs)
-		fmt.Printf("Type of v: %T\n", qs)
-		fmt.Printf("Value of v: %+v\n", qs)
+	if _, err = qs.Limit(limit, offset).AllWithCtx(ctx, &l, fields...); err == nil {
 		if len(fields) == 0 {
-			logs.Info("Data fetched for txns ", l)
 			for _, v := range l {
-				fmt.Printf("Value of this guy: %+v\n", v)
 				// transaction := Transactions{TransactionId: v.TransactionId}
 
-				logs.Info("Order ID is ", v.Order.OrderId)
-
-				logs.Info("Error is nil. Proceeding with ")
-				fmt.Printf("Value of order: %+v\n", v.Order)
-
 				// order.Customer = order.Customer
-				_, err = o.LoadRelated(v.Order, "OrderDetails")
+				_, err = o.LoadRelatedWithCtx(ctx, v.Order, "OrderDetails")
 				if err == nil {
-					logs.Info("No error. Continue to loop through orders ", v.Order)
 				} else {
-					logs.Error("Error loading related..", err.Error())
+					observability.Logger(ctx).Error("GetAllTransactions_failed")
 				}
 
 				ml = append(ml, v)
 			}
 		} else {
 			// trim unused fields
-			logs.Info("Data fetched for txns 2 ", l)
+
 			for _, v := range l {
-				fmt.Printf("Value of vv: %+v\n", v)
 				m := make(map[string]interface{})
 				transaction := Transactions{TransactionId: v.TransactionId}
-				err := o.Read(&transaction)
+				err := o.ReadWithCtx(ctx, &transaction)
 				if err == nil {
-					logs.Info("Error is not nil. Proceeding")
-					_, err := o.LoadRelated(&transaction, "Order__OrderDetails")
+					_, err := o.LoadRelatedWithCtx(ctx, &transaction, "Order__OrderDetails")
 					if err == nil {
-						for _, order := range transaction.Order.OrderDetails {
-							logs.Info("Each order detail is ", order)
-						}
 					}
 				} else {
-					logs.Error("Error reading transaction related. ", err.Error())
+					observability.Logger(ctx).Error("GetAllTransactions_failed")
 				}
 				val := reflect.ValueOf(v)
 				for _, fname := range fields {
@@ -257,37 +239,39 @@ func GetAllTransactions(query map[string]string, fields []string, sortby []strin
 
 // UpdateTransactions updates Transactions by Id and returns error if
 // the record to be updated doesn't exist
-func UpdateTransactionsById(m *Transactions) (err error) {
+func UpdateTransactionsById(ctx context.Context, m *Transactions) (err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
 	v := Transactions{TransactionId: m.TransactionId}
 	// ascertain id exists in the database
-	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Update(m); err == nil {
-			fmt.Println("Number of records updated in database:", num)
-		}
+	if err = o.ReadWithCtx(ctx, &v); err == nil {
+		_, err = o.UpdateWithCtx(ctx, m)
 	}
+	observability.Mutation(ctx, "UpdateTransactionsById", "transaction_id", m.TransactionId, err)
 	return
 }
 
 // DeleteTransactions deletes Transactions by Id and returns error if
 // the record to be deleted doesn't exist
-func DeleteTransactions(id string) (err error) {
+func DeleteTransactions(ctx context.Context, id string) (err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
 	v := Transactions{TransactionId: id}
 	// ascertain id exists in the database
-	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Delete(&Transactions{TransactionId: id}); err == nil {
-			fmt.Println("Number of records deleted in database:", num)
-		}
+	if err = o.ReadWithCtx(ctx, &v); err == nil {
+		_, err = o.DeleteWithCtx(ctx, &Transactions{TransactionId: id})
 	}
+	observability.Mutation(ctx, "DeleteTransactions", "transaction_id", id, err)
 	return
 }
 
 // GetTransactionCount retrieves Items by Id. Returns error if
 // Id doesn't exist
-func GetTransactionCount(query map[string]string, search map[string]string) (c int64, err error) {
+func GetTransactionCount(ctx context.Context, query map[string]string, search map[string]string) (c int64, err error) {
 	o := orm.NewOrm()
 	qs := o.QueryTable(new(Transactions))
 	if len(search) > 0 {
@@ -298,14 +282,12 @@ func GetTransactionCount(query map[string]string, search map[string]string) (c i
 			if strings.Contains(k, "isnull") {
 				qs = qs.Filter(k, (v == "true" || v == "1"))
 			} else {
-				logs.Info("Adding or statement")
 				cond = cond.Or(k+"__icontains", v)
 
 				// qs = qs.Filter(k+"__icontains", v)
-
 			}
 		}
-		logs.Info("Condition set ", qs)
+
 		qs = qs.SetCond(cond)
 	}
 
@@ -317,11 +299,9 @@ func GetTransactionCount(query map[string]string, search map[string]string) (c i
 		} else {
 			qs = qs.Filter(k, v)
 		}
-		logs.Info("Modified query is ", k, " and ", v)
 	}
 
-	if c, err = qs.RelatedSel().Count(); err == nil {
-		logs.Info("Count of transactions is ", c)
+	if c, err = qs.RelatedSel().CountWithCtx(ctx); err == nil {
 		return c, nil
 	}
 	return 0, err

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+
 	"transaction_service/models"
 
 	beego "github.com/beego/beego/v2/server/web"
@@ -53,13 +54,13 @@ func (c *Transaction_detailsController) URLMapping() {
 func (c *Transaction_detailsController) GetOne() {
 	idStr := c.Ctx.Input.Param(":id")
 	id, _ := strconv.ParseInt(idStr, 0, 64)
-	v, err := models.GetTransaction_detailsById(id)
+	v, err := models.GetTransaction_detailsById(c.Ctx.Request.Context(), id)
 	if err != nil {
 		c.Data["json"] = err.Error()
 	} else {
 		c.Data["json"] = v
 	}
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
 
 // GetAll ...
@@ -108,7 +109,7 @@ func (c *Transaction_detailsController) GetAll() {
 			kv := strings.SplitN(cond, ":", 2)
 			if len(kv) != 2 {
 				c.Data["json"] = errors.New("Error: invalid query key/value pair")
-				c.ServeJSON()
+				serveLegacy(&c.Controller)
 				return
 			}
 			k, v := kv[0], kv[1]
@@ -116,13 +117,13 @@ func (c *Transaction_detailsController) GetAll() {
 		}
 	}
 
-	l, err := models.GetAllTransaction_details(query, fields, sortby, order, offset, limit)
+	l, err := models.GetAllTransaction_details(c.Ctx.Request.Context(), query, fields, sortby, order, offset, limit)
 	if err != nil {
 		c.Data["json"] = err.Error()
 	} else {
 		c.Data["json"] = l
 	}
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
 
 // Put ...
@@ -138,12 +139,12 @@ func (c *Transaction_detailsController) Put() {
 	id, _ := strconv.ParseInt(idStr, 0, 64)
 	v := models.Transaction_details{TransactionDetailId: id}
 	json.Unmarshal(c.Ctx.Input.RequestBody, &v)
-	if err := models.UpdateTransaction_detailsById(&v); err == nil {
+	if err := models.UpdateTransaction_detailsById(c.Ctx.Request.Context(), &v); err == nil {
 		c.Data["json"] = "OK"
 	} else {
 		c.Data["json"] = err.Error()
 	}
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
 
 // Delete ...
@@ -156,10 +157,10 @@ func (c *Transaction_detailsController) Put() {
 func (c *Transaction_detailsController) Delete() {
 	idStr := c.Ctx.Input.Param(":id")
 	id, _ := strconv.ParseInt(idStr, 0, 64)
-	if err := models.DeleteTransaction_details(id); err == nil {
+	if err := models.DeleteTransaction_details(c.Ctx.Request.Context(), id); err == nil {
 		c.Data["json"] = "OK"
 	} else {
 		c.Data["json"] = err.Error()
 	}
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }

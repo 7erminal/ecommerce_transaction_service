@@ -1,11 +1,13 @@
 package models
 
 import (
+	"context"
 	"errors"
-	"fmt"
 	"reflect"
 	"strings"
 	"time"
+
+	"transaction_service/internal/observability"
 
 	"github.com/beego/beego/v2/client/orm"
 )
@@ -38,18 +40,22 @@ func init() {
 
 // AddOrders insert a new Orders into database and returns
 // last inserted Id on success.
-func AddOrders(m *Orders) (id int64, err error) {
+func AddOrders(ctx context.Context, m *Orders) (id int64, err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
-	id, err = o.Insert(m)
+	id, err = o.InsertWithCtx(ctx, m)
+	observability.Mutation(ctx, "AddOrders", "order_id", m.OrderId, err)
 	return
 }
 
 // GetOrdersById retrieves Orders by Id. Returns error if
 // Id doesn't exist
-func GetOrdersById(id int64) (v *Orders, err error) {
+func GetOrdersById(ctx context.Context, id int64) (v *Orders, err error) {
 	o := orm.NewOrm()
 	v = &Orders{OrderId: id}
-	if err = o.QueryTable(new(Orders)).Filter("OrderId", id).RelatedSel().One(v); err == nil {
+	if err = o.QueryTable(new(Orders)).Filter("OrderId", id).RelatedSel().OneWithCtx(ctx, v); err == nil {
 		return v, nil
 	}
 	return nil, err
@@ -57,10 +63,10 @@ func GetOrdersById(id int64) (v *Orders, err error) {
 
 // GetOrdersById retrieves Orders by Id. Returns error if
 // Id doesn't exist
-func GetOrdersByUser(id int64) (v *[]Orders, err error) {
+func GetOrdersByUser(ctx context.Context, id int64) (v *[]Orders, err error) {
 	o := orm.NewOrm()
 	v = &[]Orders{}
-	if _, err = o.QueryTable(new(Orders)).Filter("CreatedBy__UserId", id).RelatedSel().All(v); err == nil {
+	if _, err = o.QueryTable(new(Orders)).Filter("CreatedBy__UserId", id).RelatedSel().AllWithCtx(ctx, v); err == nil {
 		return v, nil
 	}
 	return nil, err
@@ -68,7 +74,7 @@ func GetOrdersByUser(id int64) (v *[]Orders, err error) {
 
 // GetOrderCount retrieves Items by Id. Returns error if
 // Id doesn't exist
-func GetOrderCount(query map[string]string) (c int64, err error) {
+func GetOrderCount(ctx context.Context, query map[string]string) (c int64, err error) {
 	o := orm.NewOrm()
 	qs := o.QueryTable(new(Orders))
 	for k, v := range query {
@@ -77,7 +83,7 @@ func GetOrderCount(query map[string]string) (c int64, err error) {
 		qs = qs.Filter(k, v)
 	}
 
-	if c, err = qs.Count(); err == nil {
+	if c, err = qs.CountWithCtx(ctx); err == nil {
 		return c, nil
 	}
 	return 0, err
@@ -85,9 +91,9 @@ func GetOrderCount(query map[string]string) (c int64, err error) {
 
 // GetOrderCount retrieves Items by Id. Returns error if
 // Id doesn't exist
-func GetOrderCountByType() (c int64, err error) {
+func GetOrderCountByType(ctx context.Context) (c int64, err error) {
 	o := orm.NewOrm()
-	if c, err = o.QueryTable(new(Orders)).Count(); err == nil {
+	if c, err = o.QueryTable(new(Orders)).CountWithCtx(ctx); err == nil {
 		return c, nil
 	}
 	return 0, err
@@ -95,7 +101,7 @@ func GetOrderCountByType() (c int64, err error) {
 
 // GetAllOrders retrieves all Orders matches certain condition. Returns empty list if
 // no records exist
-func GetAllOrders(query map[string]string, fields []string, sortby []string, order []string,
+func GetAllOrders(ctx context.Context, query map[string]string, fields []string, sortby []string, order []string,
 	offset int64, limit int64) (ml []interface{}, err error) {
 	o := orm.NewOrm()
 	qs := o.QueryTable(new(Orders))
@@ -146,11 +152,11 @@ func GetAllOrders(query map[string]string, fields []string, sortby []string, ord
 
 	var l []Orders
 	qs = qs.OrderBy(sortFields...).RelatedSel()
-	if _, err = qs.Limit(limit, offset).All(&l, fields...); err == nil {
+	if _, err = qs.Limit(limit, offset).AllWithCtx(ctx, &l, fields...); err == nil {
 		if len(fields) == 0 {
 			for i := range l {
 				orderItems := []Order_items{}
-				if _, relErr := o.QueryTable(new(Order_items)).Filter("Order", l[i]).RelatedSel().All(&orderItems); relErr != nil {
+				if _, relErr := o.QueryTable(new(Order_items)).Filter("Order", l[i]).RelatedSel().AllWithCtx(ctx, &orderItems); relErr != nil {
 					return nil, relErr
 				}
 				l[i].OrderDetails = make([]*Order_items, 0, len(orderItems))
@@ -182,30 +188,32 @@ func GetAllOrders(query map[string]string, fields []string, sortby []string, ord
 
 // UpdateOrders updates Orders by Id and returns error if
 // the record to be updated doesn't exist
-func UpdateOrdersById(m *Orders) (err error) {
+func UpdateOrdersById(ctx context.Context, m *Orders) (err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
 	v := Orders{OrderId: m.OrderId}
 	// ascertain id exists in the database
-	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Update(m); err == nil {
-			fmt.Println("Number of records updated in database:", num)
-		}
+	if err = o.ReadWithCtx(ctx, &v); err == nil {
+		_, err = o.UpdateWithCtx(ctx, m)
 	}
+	observability.Mutation(ctx, "UpdateOrdersById", "order_id", m.OrderId, err)
 	return
 }
 
 // DeleteOrders deletes Orders by Id and returns error if
 // the record to be deleted doesn't exist
-func DeleteOrders(id int64) (err error) {
+func DeleteOrders(ctx context.Context, id int64) (err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
 	v := Orders{OrderId: id}
 	// ascertain id exists in the database
-	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Delete(&Orders{OrderId: id}); err == nil {
-			fmt.Println("Number of records deleted in database:", num)
-		}
+	if err = o.ReadWithCtx(ctx, &v); err == nil {
+		_, err = o.DeleteWithCtx(ctx, &Orders{OrderId: id})
 	}
+	observability.Mutation(ctx, "DeleteOrders", "order_id", id, err)
 	return
 }

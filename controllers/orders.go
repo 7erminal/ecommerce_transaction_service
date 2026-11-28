@@ -3,17 +3,16 @@ package controllers
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
+
 	"transaction_service/controllers/functions"
+	"transaction_service/internal/observability"
 	"transaction_service/models"
 	"transaction_service/structs/requests"
-
 	"transaction_service/structs/responses"
 
-	"github.com/beego/beego/v2/core/logs"
 	beego "github.com/beego/beego/v2/server/web"
 )
 
@@ -48,7 +47,6 @@ func (c *OrdersController) Post() {
 	json.Unmarshal(c.Ctx.Input.RequestBody, &v)
 
 	// Request Recieved. Processing ....
-	logs.Info("Request recieved is::: ", v)
 
 	// quantity_, _ := strconv.Atoi(v.TotalQuantity)
 	quantity_ := 0
@@ -57,34 +55,26 @@ func (c *OrdersController) Post() {
 	currency_id := v.Currency
 	created_by := v.CreatedBy
 
-	logs.Info("Total quantity is ")
-
 	statusCode := 608
 	message := "Error processing order"
 	proceed := false
 
 	if user, err := functions.GetUser(&c.Controller, requests.GetUserRequest{UserId: created_by}); err == nil {
 		if cur, cur_err := functions.GetCurrency(&c.Controller, requests.GetCurrencyRequest{CurrencyId: currency_id}); cur_err == nil {
-			logs.Info("Currency found")
-			// logs.Info("Time is ", time.Now().Day())
-			// logs.Info("Time is ", int(time.Now().Month()))
-			// logs.Info("Time is ", time.Now().Year())
-			// logs.Info("Time is ", time.Now().Format("20060102"))
 			var orderDate time.Time = time.Now()
 
 			var allowedDateList [6]string = [6]string{"2006-01-02", "2006/01/02", "2006-01-02 15:04:05.000", "2006/01/02 15:04:05.000", "2006-01-02T15:04:05.000Z", "2006-01-02 15:04:05.000000 -0700 MST"}
 
 			if v.OrderDate != "" {
 				for _, date_ := range allowedDateList {
-					logs.Debug("About to convert ", v.OrderDate)
 					// Convert dob string to date
 					tOrderDate, error := time.Parse(date_, v.OrderDate)
 
 					if error != nil {
-						logs.Error("Error parsing date", error)
+						observability.Logger(c.Ctx.Request.Context()).Error("Post_failed")
+
 						orderDate = time.Now()
 					} else {
-						logs.Error("Date converted to time successfully", tOrderDate)
 						orderDate = tOrderDate
 
 						break
@@ -95,15 +85,14 @@ func (c *OrdersController) Post() {
 			var orderEndDate time.Time
 
 			for _, date_ := range allowedDateList {
-				logs.Debug("About to convert ", v.OrderEndDate)
 				// Convert dob string to date
 				tOrderDate, error := time.Parse(date_, v.OrderEndDate)
 
 				if error != nil {
-					logs.Error("Error parsing date", error)
+					observability.Logger(c.Ctx.Request.Context()).Error("Post_failed")
+
 					orderEndDate = time.Now()
 				} else {
-					logs.Error("Date converted to time successfully", tOrderDate)
 					orderEndDate = tOrderDate
 
 					break
@@ -113,10 +102,8 @@ func (c *OrdersController) Post() {
 			var customer responses.Customers
 			customerId := v.Customer
 
-			logs.Info("Customer ID is ", customerId)
-
 			if cust, err := functions.GetCustomer(&c.Controller, requests.GetCustomerRequest{CustomerId: customerId}); err != nil {
-				logs.Error("Customer not found ", err.Error())
+				observability.Logger(c.Ctx.Request.Context()).Error("Post_failed")
 			} else {
 				customer = *cust.Result
 			}
@@ -142,37 +129,32 @@ func (c *OrdersController) Post() {
 				ModifiedBy:    userIdStr}
 
 			// Add order
-			if _, err := models.AddOrders(&order_); err == nil {
+			if _, err := models.AddOrders(c.Ctx.Request.Context(), &order_); err == nil {
 				custId := strconv.FormatInt(customer.CustomerId, 10)
-				go functions.UpdateCustomer(&c.Controller, custId, time.Now().String())
+				functions.ScheduleCustomerUpdate(c.Ctx.Request.Context(), custId, time.Now().String())
 				orderNumber := time.Now().Format("20060102") + strconv.FormatInt(order_.OrderId, 10)
-				logs.Info("Order number is ", orderNumber)
+
 				onum, err := strconv.ParseInt(orderNumber, 10, 64)
 				if err != nil {
-					logs.Error("Unable to convert order number to int")
+					observability.Logger(c.Ctx.Request.Context()).Error("Post_failed")
+
 					panic(err)
 				}
 				order_.OrderNumber = strconv.FormatInt(onum, 10)
 				cart_items := v.Items
 
-				logs.Info("Cart items are ", cart_items)
-
 				amount_ := float32(0.0)
 				quantity_ = 0
 
 				orderItems := make([]*models.Order_items, len(cart_items))
-				if err := models.UpdateOrdersById(&order_); err == nil {
+				if err := models.UpdateOrdersById(c.Ctx.Request.Context(), &order_); err == nil {
 				forLoop:
 					for q, r := range cart_items {
-						logs.Info("q is ", q)
-						logs.Info("and r is ", r.ItemId)
 						// item_id, _ := strconv.ParseInt(r.ItemId, 0, 64)
 						if item, err := functions.GetItem(&c.Controller, requests.GetItemRequest{ItemId: r.ItemId}); err == nil {
 							// each_quantity_, _ := strconv.Atoi(r.Quantity)
 							each_quantity_ := r.Quantity
 							finalQuantity := item.Item.Quantity
-
-							logs.Info("Quantity is ", each_quantity_)
 
 							// if item_, item_err := models.GetItemsById(item_id); item_err == nil {
 							tempQuantity := item.Item.ItemQuantity.Quantity
@@ -181,7 +163,8 @@ func (c *OrdersController) Post() {
 							totalPrice := item.Item.ItemPrice.ItemPrice * float32(each_quantity_)
 
 							if tempQuantity < 0 {
-								logs.Error("Quantity is less ", tempQuantity)
+								observability.Logger(c.Ctx.Request.Context()).Error("Post_failed")
+
 								statusCode = 609
 								message = "Item quantity is less than ordered quantity."
 								proceed = false
@@ -189,7 +172,7 @@ func (c *OrdersController) Post() {
 								continue forLoop
 							}
 
-							if status, err := models.GetStatusByName("PENDING"); err == nil {
+							if status, err := models.GetStatusByName(c.Ctx.Request.Context(), "PENDING"); err == nil {
 								itemIdStr := strconv.FormatInt(item.Item.ItemId, 10)
 								var order_items = models.Order_items{
 									Order:        &order_,
@@ -205,39 +188,36 @@ func (c *OrdersController) Post() {
 									CreatedBy:    userIdStr,
 									Status:       status}
 
-								logs.Info("About to add order items")
 								// Add order item
-								if _, err := models.AddOrder_items(&order_items); err != nil {
-									logs.Error("Error adding order item::: ", err.Error())
+								if _, err := models.AddOrder_items(c.Ctx.Request.Context(), &order_items); err != nil {
+									observability.Logger(c.Ctx.Request.Context()).Error("Post_failed")
 								} else {
 									// amount_ = float32(amount_) + float32(item_.ItemPrice.ItemPrice)
-									logs.Info("Performing order calculations")
+
 									item.Item.ItemQuantity.Quantity = tempQuantity
-									if itemuq, err := functions.UpdateItemQuantity(&c.Controller, requests.UpdateItemQuantityRequest{ItemId: strconv.FormatInt(item.Item.ItemId, 10), Quantity: each_quantity_}); err != nil {
-										logs.Error("Error upating item quantity")
+									if _, err := functions.UpdateItemQuantity(&c.Controller, requests.UpdateItemQuantityRequest{ItemId: strconv.FormatInt(item.Item.ItemId, 10), Quantity: each_quantity_}); err != nil {
+										observability.Logger(c.Ctx.Request.Context()).Error("Post_failed")
+
 										message = "Error updating the item quantity"
 									} else {
 										proceed = true
-										logs.Info("Quantity is ", itemuq.Item.Quantity)
-										logs.Info("Item price is ", item.Item.ItemPrice)
-										logs.Info("Amount is ", amount_)
+
 										amount_ = float32(amount_) + (float32(item.Item.ItemPrice.ItemPrice) * float32(r.Quantity))
 										quantity_ = quantity_ + int(each_quantity_)
 										// each_quantity_ = int64(quantity_)
-										logs.Info("Calculations completed. Amount is ", amount_, " and quantity is ", quantity_)
+
 										orderItems[q] = &order_items
 									}
 								}
 							} else {
 								message = "Error adding order item. Could not find status"
 								statusCode = 612
-								logs.Error("Error adding order item. Could not find status::: ", err.Error())
+								observability.Logger(c.Ctx.Request.Context()).Error("Post_failed")
 							}
 
 							item.Item.Quantity = finalQuantity
 							item.Item.LastOrderDate = orderDate
 
-							logs.Info("Update item amount paid ", float32(item.Item.ItemPrice.ItemPrice)*float32(r.Quantity))
 							// itemPrice.AmountPaid = itemPrice.AmountPaid + (float32(item.Item.ItemPrice.ItemPrice) * float32(r.Quantity))
 							// if itemPrice.AmountPaid >= itemPrice.AltItemPrice {
 							// 	itemPrice.AmountPaid = itemPrice.ItemPrice
@@ -246,38 +226,32 @@ func (c *OrdersController) Post() {
 							// item.Item.ItemPrice.Discount = itemPrice.Discount
 
 							// if err := models.UpdateItem_pricesById(itemPrice); err != nil {
-							// 	logs.Error("Error updating item::: ", err.Error())
 							// 	message = "Error updating the item price"
 							// }
 
 							// if err := models.UpdateItemsById(item); err != nil {
-							// 	logs.Error("Error updating item::: ", err.Error())
 							// 	message = "Error updating the item quantity"
 							// }
 						} else {
 							message = "Error adding order item. Could not find item"
 							statusCode = 610
-							logs.Error("Could not find this item ", err.Error())
+							observability.Logger(c.Ctx.Request.Context()).Error("Post_failed")
 						}
 					}
 				} else {
 					message = "Error updating order"
 					statusCode = 611
-					logs.Error("There was an error adding the order number ", err.Error())
+					observability.Logger(c.Ctx.Request.Context()).Error("Post_failed")
+
 					panic(err)
 				}
-
-				logs.Info("Proceed state is ", proceed)
 
 				if proceed {
 					order_.Cost = amount_
 					order_.Quantity = quantity_
 
-					if err := models.UpdateOrdersById(&order_); err != nil {
-						logs.Info("An error occurred when updating order")
+					if err := models.UpdateOrdersById(c.Ctx.Request.Context(), &order_); err != nil {
 					}
-
-					logs.Info("About to move to transactions")
 
 					branch := responses.Branches{}
 
@@ -285,14 +259,14 @@ func (c *OrdersController) Post() {
 						if branch_, err := functions.GetBranch(&c.Controller, requests.GetBranchRequest{BranchId: v.Branch}); err == nil {
 							branch = *branch_.Branch
 						} else {
-							logs.Error("Error getting branch. Continue.")
+							observability.Logger(c.Ctx.Request.Context()).Error("Post_failed")
 						}
 					}
 
 					if service_, err := functions.GetService(&c.Controller, requests.GetServiceRequest{ServiceId: serviceName}); err == nil {
 						service := service_.Service
 						status_ := "PENDING"
-						if status, err := models.GetStatusByName(status_); err == nil {
+						if status, err := models.GetStatusByName(c.Ctx.Request.Context(), status_); err == nil {
 							branchStr := strconv.FormatInt(branch.BranchId, 10)
 							currencyStr := strconv.FormatInt(cur.Result.CurrencyId, 10)
 							// convert created_by to int
@@ -311,13 +285,12 @@ func (c *OrdersController) Post() {
 								ModifiedBy:     created_by,
 								ServiceId:      serviceIdStr,
 								ServiceName:    service.ServiceName}
-							logs.Info("About to add transaction")
-							if _, txn_err := models.AddTransactions(&transaction_); txn_err == nil {
-								logs.Info("NO error adding transaction")
+
+							if _, txn_err := models.AddTransactions(c.Ctx.Request.Context(), &transaction_); txn_err == nil {
 								status_code := "1022"
 								var txn_details = models.Transaction_details{TransactionId: &transaction_, Amount: amount_, Comment: v.Comment, StatusCode: status_code, DateCreated: time.Now(), DateModified: time.Now(), CreatedBy: created_by, ModifiedBy: created_by}
 
-								if _, txn_d_err := models.AddTransaction_details((&txn_details)); txn_d_err == nil {
+								if _, txn_d_err := models.AddTransaction_details(c.Ctx.Request.Context(), (&txn_details)); txn_d_err == nil {
 									customerIdStr := strconv.FormatInt(customer.CustomerId, 10)
 									customerData := responses.CustomersAlt{
 										CustomerId:    customerIdStr,
@@ -379,58 +352,56 @@ func (c *OrdersController) Post() {
 										BranchName:          transaction_.BranchName,
 									}
 
-									fmt.Printf("custom transaction of v: %+v\n", customTxn)
 									statusCode = 200
 									message = "Order successfully placed"
 									var resp = responses.TransactionCustomResponseDTO{StatusCode: 200, Transaction: &customTxn, StatusDesc: message}
 									c.Ctx.Output.SetStatus(200)
 									c.Data["json"] = resp
-
 								} else {
 									var resp = responses.OrderResponseDTO{StatusCode: 808, Order: nil, StatusDesc: "Transaction details error!"}
-									logs.Error("Error thrown when adding transaction details::: ", txn_d_err.Error())
+									observability.Logger(c.Ctx.Request.Context()).Error("Post_failed")
+
 									c.Data["json"] = resp
 								}
 							} else {
 								var resp = responses.OrderResponseDTO{StatusCode: 807, Order: nil, StatusDesc: "Transaction error!"}
-								logs.Error("Error thrown when adding transaction::: ", txn_err.Error())
+								observability.Logger(c.Ctx.Request.Context()).Error("Post_failed")
+
 								c.Data["json"] = resp
 							}
 						} else {
 							var resp = responses.OrderResponseDTO{StatusCode: 807, Order: nil, StatusDesc: "Transaction error!"}
-							logs.Error("Error thrown when adding transaction::: ", err.Error())
+							observability.Logger(c.Ctx.Request.Context()).Error("Post_failed")
+
 							c.Data["json"] = resp
 						}
 					} else {
 						var resp = responses.OrderResponseDTO{StatusCode: 807, Order: nil, StatusDesc: "Transaction error: service"}
-						logs.Error("Error thrown when adding transaction::: ", err.Error())
+						observability.Logger(c.Ctx.Request.Context()).Error("Post_failed")
+
 						c.Data["json"] = resp
 					}
-
 				} else {
-					logs.Info("Message and code are ", message, " :: ", statusCode)
 					var resp = responses.OrderResponseDTO{StatusCode: statusCode, Order: nil, StatusDesc: message}
 					c.Data["json"] = resp
 				}
-
 			} else {
 				var resp = responses.OrderResponseDTO{StatusCode: 806, Order: nil, StatusDesc: "Order error!"}
-				logs.Error("Error thrown when adding order::: ", err.Error())
+				observability.Logger(c.Ctx.Request.Context()).Error("Post_failed")
+
 				c.Ctx.Output.SetStatus(304)
 				c.Data["json"] = resp
 			}
 		} else {
-			logs.Info("Currency received is ", v.Currency)
-			logs.Info("Currency NOT found ", cur_err.Error())
 		}
 	} else {
 		var resp = responses.OrderResponseDTO{StatusCode: 809, Order: nil, StatusDesc: "Error adding order"}
-		logs.Error("Error thrown when adding order::: ", err.Error())
+		observability.Logger(c.Ctx.Request.Context()).Error("Post_failed")
+
 		c.Ctx.Output.SetStatus(304)
 		c.Data["json"] = resp
 	}
-
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
 
 // Post ...
@@ -444,15 +415,13 @@ func (c *OrdersController) ConfirmOrder() {
 	var v requests.ConfirmOrderDTO
 	json.Unmarshal(c.Ctx.Input.RequestBody, &v)
 
-	logs.Info("Transaction ID is ", v.TransactionId)
-
-	if txn, txn_err := models.GetTransactionsById(v.TransactionId); txn_err == nil {
+	if txn, txn_err := models.GetTransactionsById(c.Ctx.Request.Context(), v.TransactionId); txn_err == nil {
 		// status_ := "SUCCESS"
-		if status, err := models.GetStatusByName(v.Status); err == nil {
+		if status, err := models.GetStatusByName(c.Ctx.Request.Context(), v.Status); err == nil {
 			txn.CreatedBy = v.Confirmedby
 			txn.Status = status
 			txn.Active = 1
-			if utxn_err := models.UpdateTransactionsById(txn); utxn_err == nil {
+			if utxn_err := models.UpdateTransactionsById(c.Ctx.Request.Context(), txn); utxn_err == nil {
 				customerData := responses.CustomersAlt{
 					CustomerId:    txn.Order.CustomerId,
 					CustomerName:  txn.Order.CustomerName,
@@ -509,22 +478,21 @@ func (c *OrdersController) ConfirmOrder() {
 					Active:              txn.Active,
 					BranchName:          txn.BranchName}
 
-				if order, err := models.GetOrdersById(txn.Order.OrderId); err == nil {
-					if order_items, err := models.GetOrder_itemsByOrder(*order); err == nil {
-						logs.Info("Order items are ", order_items)
+				if order, err := models.GetOrdersById(c.Ctx.Request.Context(), txn.Order.OrderId); err == nil {
+					if order_items, err := models.GetOrder_itemsByOrder(c.Ctx.Request.Context(), *order); err == nil {
 						if order_items != nil {
 							for _, item := range *order_items {
 								item.Status = status
-								if updateOrderId := models.UpdateOrder_itemsById(&item); updateOrderId == nil {
-									logs.Info("Order item updated successfully")
+								if updateOrderId := models.UpdateOrder_itemsById(c.Ctx.Request.Context(), &item); updateOrderId == nil {
 								} else {
-									logs.Error("Error updating order item::: ", updateOrderId.Error())
+									observability.Logger(c.Ctx.Request.Context()).Error("ConfirmOrder_failed")
 								}
 							}
 						}
 					} else {
 						var resp responses.TransactionResponseDTO = responses.TransactionResponseDTO{StatusCode: 806, Transaction: nil, StatusDesc: "Order error. Unable to find order!"}
-						logs.Error("Error thrown when updating transaction::: ", err.Error())
+						observability.Logger(c.Ctx.Request.Context()).Error("ConfirmOrder_failed")
+
 						c.Ctx.Output.SetStatus(200)
 						c.Data["json"] = resp
 					}
@@ -534,25 +502,27 @@ func (c *OrdersController) ConfirmOrder() {
 					c.Data["json"] = resp
 				} else {
 					var resp responses.TransactionResponseDTO = responses.TransactionResponseDTO{StatusCode: 806, Transaction: nil, StatusDesc: "Order error. Unable to find order!"}
-					logs.Error("Error thrown when updating transaction::: ", utxn_err.Error())
+					observability.Logger(c.Ctx.Request.Context()).Error("ConfirmOrder_failed")
+
 					c.Ctx.Output.SetStatus(200)
 					c.Data["json"] = resp
 				}
 			} else {
 				var resp responses.TransactionResponseDTO = responses.TransactionResponseDTO{StatusCode: 806, Transaction: nil, StatusDesc: "Order error!"}
-				logs.Error("Error thrown when updating transaction::: ", utxn_err.Error())
+				observability.Logger(c.Ctx.Request.Context()).Error("ConfirmOrder_failed")
+
 				c.Ctx.Output.SetStatus(200)
 				c.Data["json"] = resp
 			}
 		}
 	} else {
 		var resp responses.TransactionResponseDTO = responses.TransactionResponseDTO{StatusCode: 806, Transaction: nil, StatusDesc: "Order error!"}
-		logs.Error("Error fetching transaction::: ", txn_err.Error())
+		observability.Logger(c.Ctx.Request.Context()).Error("ConfirmOrder_failed")
+
 		c.Ctx.Output.SetStatus(304)
 		c.Data["json"] = resp
 	}
-
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
 
 // ReturnOrder ...
@@ -568,16 +538,13 @@ func (c *OrdersController) ReturnOrder() {
 
 	// txn_id, _ := strconv.ParseInt(v.TransactionId, 0, 64)
 
-	logs.Info("Transaction ID is ", v.TransactionId)
-
-	if txn, txn_err := models.GetTransactionsById(v.TransactionId); txn_err == nil {
-		logs.Info("Returned date is ", txn.Order.ReturnedDate)
+	if txn, txn_err := models.GetTransactionsById(c.Ctx.Request.Context(), v.TransactionId); txn_err == nil {
 		// status_ := "SUCCESS"
-		if status, err := models.GetStatusByName(v.Status); err == nil {
+		if status, err := models.GetStatusByName(c.Ctx.Request.Context(), v.Status); err == nil {
 			txn.CreatedBy = v.Confirmedby
 			txn.Status = status
 			txn.Active = 1
-			if utxn_err := models.UpdateTransactionsById(txn); utxn_err == nil {
+			if utxn_err := models.UpdateTransactionsById(c.Ctx.Request.Context(), txn); utxn_err == nil {
 				customerData := responses.CustomersAlt{
 					CustomerId:    txn.Order.CustomerId,
 					CustomerName:  txn.Order.CustomerName,
@@ -636,77 +603,74 @@ func (c *OrdersController) ReturnOrder() {
 					Active:              txn.Active,
 					BranchName:          txn.BranchName}
 
-				if order, err := models.GetOrdersById(txn.Order.OrderId); err == nil {
-
+				if order, err := models.GetOrdersById(c.Ctx.Request.Context(), txn.Order.OrderId); err == nil {
 					order.ReturnedDate = time.Now()
 					customOrder.ReturnedDate = order.ReturnedDate
-					logs.Info("Updating return date to ", order.ReturnedDate)
-					if err := models.UpdateOrdersById(order); err != nil {
-						logs.Error("Error updating order::: ", err.Error())
+
+					if err := models.UpdateOrdersById(c.Ctx.Request.Context(), order); err != nil {
+						observability.Logger(c.Ctx.Request.Context()).Error("ReturnOrder_failed")
 					}
-					logs.Info("Order items are ", order)
-					if order_items, err := models.GetOrder_itemsByOrder(*order); err == nil {
-						logs.Info("Order items are ", order_items)
+
+					if order_items, err := models.GetOrder_itemsByOrder(c.Ctx.Request.Context(), *order); err == nil {
 						if order_items != nil {
 							for _, item := range *order_items {
 								item.Status = status
 								if oItem, err := functions.GetItemQuantity(&c.Controller, requests.GetItemRequest{ItemId: item.Item}); err == nil {
-									logs.Info("Item quantity is ", oItem.Quantity)
-									logs.Info("Item quantity is ", item.Quantity)
 									oItem.Quantity.Quantity = int(oItem.Quantity.Quantity) + int(item.Quantity)
 									if _, err := functions.UpdateItemQuantity(&c.Controller, requests.UpdateItemQuantityRequest{ItemId: item.Item, Quantity: int(oItem.Quantity.Quantity)}); err != nil {
-										logs.Error("Error updating item::: ", err.Error())
+										observability.Logger(c.Ctx.Request.Context()).Error("ReturnOrder_failed")
+
 										message := "Error updating the item quantity"
 										var resp responses.TransactionResponseDTO = responses.TransactionResponseDTO{StatusCode: 806, Transaction: nil, StatusDesc: message}
-										logs.Error("Error thrown when updating transaction::: ", err.Error())
+										observability.Logger(c.Ctx.Request.Context()).Error("ReturnOrder_failed")
+
 										c.Ctx.Output.SetStatus(200)
 										c.Data["json"] = resp
-										c.ServeJSON()
+										serveLegacy(&c.Controller)
 									} else {
-										logs.Info("Item quantity updated successfully")
 									}
 								}
 								item.Quantity = int(item.Quantity) + int(item.Quantity)
-								if updateOrderId := models.UpdateOrder_itemsById(&item); updateOrderId == nil {
-									logs.Info("Order item updated successfully")
+								if updateOrderId := models.UpdateOrder_itemsById(c.Ctx.Request.Context(), &item); updateOrderId == nil {
 								} else {
-									logs.Error("Error updating order item::: ", updateOrderId.Error())
+									observability.Logger(c.Ctx.Request.Context()).Error("ReturnOrder_failed")
 								}
 							}
 						}
 					} else {
 						var resp responses.TransactionResponseDTO = responses.TransactionResponseDTO{StatusCode: 806, Transaction: nil, StatusDesc: "Order error. Unable to find order!"}
-						logs.Error("Error thrown when updating transaction::: ", err.Error())
+						observability.Logger(c.Ctx.Request.Context()).Error("ReturnOrder_failed")
+
 						c.Ctx.Output.SetStatus(200)
 						c.Data["json"] = resp
 					}
-
-					logs.Info("Order returned date is ", order.ReturnedDate)
 
 					var resp = responses.TransactionCustomResponseDTO{StatusCode: 200, Transaction: &customTxn, StatusDesc: "Order successfully placed"}
 					c.Ctx.Output.SetStatus(200)
 					c.Data["json"] = resp
 				} else {
 					var resp responses.TransactionResponseDTO = responses.TransactionResponseDTO{StatusCode: 806, Transaction: nil, StatusDesc: "Order error. Unable to find order!"}
-					logs.Error("Error thrown when updating transaction::: ", utxn_err.Error())
+					observability.Logger(c.Ctx.Request.Context()).Error("ReturnOrder_failed")
+
 					c.Ctx.Output.SetStatus(200)
 					c.Data["json"] = resp
 				}
 			} else {
 				var resp responses.TransactionResponseDTO = responses.TransactionResponseDTO{StatusCode: 806, Transaction: nil, StatusDesc: "Order error!"}
-				logs.Error("Error thrown when updating transaction::: ", utxn_err.Error())
+				observability.Logger(c.Ctx.Request.Context()).Error("ReturnOrder_failed")
+
 				c.Ctx.Output.SetStatus(200)
 				c.Data["json"] = resp
 			}
 		}
 	} else {
 		var resp responses.TransactionResponseDTO = responses.TransactionResponseDTO{StatusCode: 806, Transaction: nil, StatusDesc: "Order error!"}
-		logs.Error("Error fetching transaction::: ", txn_err.Error())
+		observability.Logger(c.Ctx.Request.Context()).Error("ReturnOrder_failed")
+
 		c.Ctx.Output.SetStatus(304)
 		c.Data["json"] = resp
 	}
-
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
 
 // Post ...
@@ -720,8 +684,7 @@ func (c *OrdersController) GetUserOrders() {
 	var v requests.GetUserOrdersRequest
 	json.Unmarshal(c.Ctx.Input.RequestBody, &v)
 
-	if orders, err := models.GetOrdersByUser(v.Id); err == nil {
-		logs.Debug("Item ID to get quantity is ", orders)
+	if orders, err := models.GetOrdersByUser(c.Ctx.Request.Context(), v.Id); err == nil {
 		ordersResponse := []responses.OrdersCustom{}
 		for _, order := range *orders {
 			customerData := responses.CustomersAlt{
@@ -775,12 +738,11 @@ func (c *OrdersController) GetUserOrders() {
 		c.Ctx.Output.SetStatus(200)
 		c.Data["json"] = resp
 	} else {
-		logs.Debug("An error occurred getting orders ", err.Error())
 		var resp = responses.OrdersResponseDTO{StatusCode: 608, Orders: nil, StatusDesc: "Failed to fetch orders"}
 		c.Ctx.Output.SetStatus(200)
 		c.Data["json"] = resp
 	}
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
 
 // GetOne ...
@@ -793,9 +755,10 @@ func (c *OrdersController) GetUserOrders() {
 func (c *OrdersController) GetOne() {
 	idStr := c.Ctx.Input.Param(":id")
 	id, _ := strconv.ParseInt(idStr, 0, 64)
-	v, err := models.GetOrdersById(id)
+	v, err := models.GetOrdersById(c.Ctx.Request.Context(), id)
 	if err != nil {
-		logs.Error("Error fetching order by ID::: ", err.Error())
+		observability.Logger(c.Ctx.Request.Context()).Error("GetOne_failed")
+
 		var resp = responses.OrderResponseDTO{StatusCode: 608, Order: nil, StatusDesc: "Failed to fetch order details"}
 		c.Ctx.Output.SetStatus(200)
 		c.Data["json"] = resp
@@ -851,7 +814,7 @@ func (c *OrdersController) GetOne() {
 		c.Ctx.Output.SetStatus(200)
 		c.Data["json"] = resp
 	}
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
 
 // GetAll ...
@@ -892,7 +855,6 @@ func (c *OrdersController) GetAll() {
 	}
 	// order: desc,asc
 	if v := c.GetString("order"); v != "" {
-		logs.Info("Order by ", v)
 		order = strings.Split(v, ",")
 	}
 	// query: k:v,k:v
@@ -901,7 +863,7 @@ func (c *OrdersController) GetAll() {
 			kv := strings.SplitN(cond, ":", 2)
 			if len(kv) != 2 {
 				c.Data["json"] = errors.New("Error: invalid query key/value pair")
-				c.ServeJSON()
+				serveLegacy(&c.Controller)
 				return
 			}
 			k, v := kv[0], kv[1]
@@ -909,9 +871,10 @@ func (c *OrdersController) GetAll() {
 		}
 	}
 
-	l, err := models.GetAllOrders(query, fields, sortby, order, offset, limit)
+	l, err := models.GetAllOrders(c.Ctx.Request.Context(), query, fields, sortby, order, offset, limit)
 	if err != nil {
-		logs.Error("Error fetching all orders::: ", err.Error())
+		observability.Logger(c.Ctx.Request.Context()).Error("GetAll_failed")
+
 		var resp = responses.OrdersResponseDTO{StatusCode: 608, Orders: nil, StatusDesc: "Failed to fetch order details"}
 		c.Ctx.Output.SetStatus(200)
 		c.Data["json"] = resp
@@ -971,7 +934,7 @@ func (c *OrdersController) GetAll() {
 		c.Ctx.Output.SetStatus(200)
 		c.Data["json"] = resp
 	}
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
 
 // GetAllByBranch ...
@@ -1020,7 +983,7 @@ func (c *OrdersController) GetAllByBranch() {
 			kv := strings.SplitN(cond, ":", 2)
 			if len(kv) != 2 {
 				c.Data["json"] = errors.New("Error: invalid query key/value pair")
-				c.ServeJSON()
+				serveLegacy(&c.Controller)
 				return
 			}
 			k, v := kv[0], kv[1]
@@ -1028,13 +991,13 @@ func (c *OrdersController) GetAllByBranch() {
 		}
 	}
 
-	l, err := models.GetAllOrders(query, fields, sortby, order, offset, limit)
+	l, err := models.GetAllOrders(c.Ctx.Request.Context(), query, fields, sortby, order, offset, limit)
 	if err != nil {
 		c.Data["json"] = err.Error()
 	} else {
 		c.Data["json"] = l
 	}
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
 
 // Put ...
@@ -1050,12 +1013,12 @@ func (c *OrdersController) Put() {
 	id, _ := strconv.ParseInt(idStr, 0, 64)
 	v := models.Orders{OrderId: id}
 	json.Unmarshal(c.Ctx.Input.RequestBody, &v)
-	if err := models.UpdateOrdersById(&v); err == nil {
+	if err := models.UpdateOrdersById(c.Ctx.Request.Context(), &v); err == nil {
 		c.Data["json"] = "OK"
 	} else {
 		c.Data["json"] = err.Error()
 	}
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
 
 // Delete ...
@@ -1068,12 +1031,12 @@ func (c *OrdersController) Put() {
 func (c *OrdersController) Delete() {
 	idStr := c.Ctx.Input.Param(":id")
 	id, _ := strconv.ParseInt(idStr, 0, 64)
-	if err := models.DeleteOrders(id); err == nil {
+	if err := models.DeleteOrders(c.Ctx.Request.Context(), id); err == nil {
 		c.Data["json"] = "OK"
 	} else {
 		c.Data["json"] = err.Error()
 	}
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
 
 // GetItemCount ...
@@ -1094,7 +1057,7 @@ func (c *OrdersController) GetOrderCount() {
 			kv := strings.SplitN(cond, ":", 2)
 			if len(kv) != 2 {
 				c.Data["json"] = errors.New("Error: invalid query key/value pair")
-				c.ServeJSON()
+				serveLegacy(&c.Controller)
 				return
 			}
 			k, v := kv[0], kv[1]
@@ -1102,16 +1065,17 @@ func (c *OrdersController) GetOrderCount() {
 		}
 	}
 
-	v, err := models.GetOrderCount(query)
+	v, err := models.GetOrderCount(c.Ctx.Request.Context(), query)
 	count := strconv.FormatInt(v, 10)
 
 	if err != nil {
-		logs.Error("Error fetching count of customers ... ", err.Error())
+		observability.Logger(c.Ctx.Request.Context()).Error("GetOrderCount_failed")
+
 		resp := responses.StringResponseDTO{StatusCode: 301, Value: "", StatusDesc: err.Error()}
 		c.Data["json"] = resp
 	} else {
 		resp := responses.StringResponseDTO{StatusCode: 200, Value: count, StatusDesc: "Count fetched successfully"}
 		c.Data["json"] = resp
 	}
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
