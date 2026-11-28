@@ -1,14 +1,15 @@
 package models
 
 import (
+	"context"
 	"errors"
-	"fmt"
 	"reflect"
 	"strings"
 	"time"
 
+	"transaction_service/internal/observability"
+
 	"github.com/beego/beego/v2/client/orm"
-	"github.com/beego/beego/v2/core/logs"
 )
 
 type UserInsTransactions struct {
@@ -36,18 +37,22 @@ func init() {
 
 // AddUserInsTransactions insert a new UserInsTransactions into database and returns
 // last inserted Id on success.
-func AddUserInsTransactions(m *UserInsTransactions) (id int64, err error) {
+func AddUserInsTransactions(ctx context.Context, m *UserInsTransactions) (id int64, err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
-	id, err = o.Insert(m)
+	id, err = o.InsertWithCtx(ctx, m)
+	observability.Mutation(ctx, "AddUserInsTransactions", "transaction_id", m.UserInsTransactionId, err)
 	return
 }
 
 // GetUserInsTransactionsById retrieves UserInsTransactions by Id. Returns error if
 // Id doesn't exist
-func GetUserInsTransactionsById(id string) (v *UserInsTransactions, err error) {
+func GetUserInsTransactionsById(ctx context.Context, id string) (v *UserInsTransactions, err error) {
 	o := orm.NewOrm()
 	v = &UserInsTransactions{UserInsTransactionId: id}
-	if err = o.QueryTable(new(UserInsTransactions)).Filter("UserInsTransactionId", id).RelatedSel().One(v); err == nil {
+	if err = o.QueryTable(new(UserInsTransactions)).Filter("UserInsTransactionId", id).RelatedSel().OneWithCtx(ctx, v); err == nil {
 		return v, nil
 	}
 	return nil, err
@@ -55,7 +60,7 @@ func GetUserInsTransactionsById(id string) (v *UserInsTransactions, err error) {
 
 // GetAllUserInsTransactions retrieves all UserInsTransactions matches certain condition. Returns empty list if
 // no records exist
-func GetAllUserInsTransactions(query map[string]string, fields []string, sortby []string, order []string,
+func GetAllUserInsTransactions(ctx context.Context, query map[string]string, fields []string, sortby []string, order []string,
 	offset int64, limit int64) (ml []interface{}, err error) {
 	o := orm.NewOrm()
 	qs := o.QueryTable(new(UserInsTransactions))
@@ -65,12 +70,12 @@ func GetAllUserInsTransactions(query map[string]string, fields []string, sortby 
 		if strings.HasSuffix(k, "__in") {
 			// split by comma into slice
 			items := strings.Split(v, ",")
-			logs.Info("Items are: ", v)
+
 			// trim spaces
 			for i := range items {
 				items[i] = strings.TrimSpace(items[i])
 			}
-			logs.Info("Items after trim are: ", items)
+
 			k = strings.Replace(k, ".", "__", -1)
 			qs = qs.Filter(k, items) // []string passed here ✅
 		} else {
@@ -119,9 +124,7 @@ func GetAllUserInsTransactions(query map[string]string, fields []string, sortby 
 
 	var l []UserInsTransactions
 	qs = qs.OrderBy(sortFields...).RelatedSel()
-	if _, err = qs.Limit(limit, offset).All(&l, fields...); err == nil {
-		logs.Info("ORM Fetched records: ", len(l))
-		logs.Info("ORM Records: ", l)
+	if _, err = qs.Limit(limit, offset).AllWithCtx(ctx, &l, fields...); err == nil {
 		if len(fields) == 0 {
 			for _, v := range l {
 				ml = append(ml, v)
@@ -144,34 +147,40 @@ func GetAllUserInsTransactions(query map[string]string, fields []string, sortby 
 
 // UpdateUserInsTransactions updates UserInsTransactions by Id and returns error if
 // the record to be updated doesn't exist
-func UpdateUserInsTransactionsById(m *UserInsTransactions) (err error) {
+func UpdateUserInsTransactionsById(ctx context.Context, m *UserInsTransactions) (err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
 	v := UserInsTransactions{UserInsTransactionId: m.UserInsTransactionId}
 	// ascertain id exists in the database
-	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Update(m); err == nil {
-			fmt.Println("Number of records updated in database:", num)
-		}
+	if err = o.ReadWithCtx(ctx, &v); err == nil {
+		_, err = o.UpdateWithCtx(ctx, m)
 	}
+	observability.Mutation(ctx, "UpdateUserInsTransactionsById", "transaction_id", m.UserInsTransactionId, err)
 	return
 }
 
 // UpdateUserInsTransactionStatusAndResponse updates only callback-related fields.
 // This avoids full-struct updates that may panic when unrelated relation pointers are nil.
-func UpdateUserInsTransactionStatusAndResponse(userInsTransactionId string, status *Status_codes, response string) (err error) {
+func UpdateUserInsTransactionStatusAndResponse(ctx context.Context, userInsTransactionId string, status *Status_codes, response string) (err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	if status == nil {
 		return errors.New("status cannot be nil")
 	}
 
-	o := orm.NewOrm()
-	res, err := o.Raw(
-		"UPDATE user_ins_transactions SET status = ?, response = ?, date_modified = ? WHERE ins_transaction_id = ?",
+	db, err := orm.GetDB("default")
+	if err != nil {
+		return err
+	}
+	res, err := db.ExecContext(ctx, "UPDATE user_ins_transactions SET status = ?, response = ?, date_modified = ? WHERE ins_transaction_id = ?",
 		status.StatusId,
 		response,
 		time.Now(),
 		userInsTransactionId,
-	).Exec()
+	)
 	if err != nil {
 		return err
 	}
@@ -185,15 +194,16 @@ func UpdateUserInsTransactionStatusAndResponse(userInsTransactionId string, stat
 
 // DeleteUserInsTransactions deletes UserInsTransactions by Id and returns error if
 // the record to be deleted doesn't exist
-func DeleteUserInsTransactions(id string) (err error) {
+func DeleteUserInsTransactions(ctx context.Context, id string) (err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
 	v := UserInsTransactions{UserInsTransactionId: id}
 	// ascertain id exists in the database
-	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Delete(&UserInsTransactions{UserInsTransactionId: id}); err == nil {
-			fmt.Println("Number of records deleted in database:", num)
-		}
+	if err = o.ReadWithCtx(ctx, &v); err == nil {
+		_, err = o.DeleteWithCtx(ctx, &UserInsTransactions{UserInsTransactionId: id})
 	}
+	observability.Mutation(ctx, "DeleteUserInsTransactions", "transaction_id", id, err)
 	return
 }

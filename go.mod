@@ -1,8 +1,12 @@
 module transaction_service
 
-go 1.21
+go 1.22
 
 require github.com/beego/beego/v2 v2.1.6
+
+require github.com/msys/go-common v0.0.0
+
+replace github.com/msys/go-common => ./shared/go-common
 
 require github.com/smartystreets/goconvey v1.6.4
 

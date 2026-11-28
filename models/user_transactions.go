@@ -1,11 +1,13 @@
 package models
 
 import (
+	"context"
 	"errors"
-	"fmt"
 	"reflect"
 	"strings"
 	"time"
+
+	"transaction_service/internal/observability"
 
 	"github.com/beego/beego/v2/client/orm"
 )
@@ -50,18 +52,22 @@ func init() {
 
 // AddUserTransactions insert a new UserTransactions into database and returns
 // last inserted Id on success.
-func AddUserTransactions(m *UserTransactions) (id int64, err error) {
+func AddUserTransactions(ctx context.Context, m *UserTransactions) (id int64, err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
-	id, err = o.Insert(m)
+	id, err = o.InsertWithCtx(ctx, m)
+	observability.Mutation(ctx, "AddUserTransactions", "transaction_id", m.TransactionId, err)
 	return
 }
 
 // GetUserTransactionsById retrieves UserTransactions by Id. Returns error if
 // Id doesn't exist
-func GetUserTransactionsById(id string) (v *UserTransactions, err error) {
+func GetUserTransactionsById(ctx context.Context, id string) (v *UserTransactions, err error) {
 	o := orm.NewOrm()
 	v = &UserTransactions{TransactionId: id}
-	if err = o.QueryTable(new(UserTransactions)).Filter("TransactionId", id).RelatedSel().One(v); err == nil {
+	if err = o.QueryTable(new(UserTransactions)).Filter("TransactionId", id).RelatedSel().OneWithCtx(ctx, v); err == nil {
 		return v, nil
 	}
 	return nil, err
@@ -69,7 +75,7 @@ func GetUserTransactionsById(id string) (v *UserTransactions, err error) {
 
 // GetAllUserTransactions retrieves all UserTransactions matches certain condition. Returns empty list if
 // no records exist
-func GetAllUserTransactions(query map[string]string, fields []string, sortby []string, order []string,
+func GetAllUserTransactions(ctx context.Context, query map[string]string, fields []string, sortby []string, order []string,
 	offset int64, limit int64) (ml []interface{}, err error) {
 	o := orm.NewOrm()
 	qs := o.QueryTable(new(UserTransactions))
@@ -120,7 +126,7 @@ func GetAllUserTransactions(query map[string]string, fields []string, sortby []s
 
 	var l []UserTransactions
 	qs = qs.OrderBy(sortFields...).RelatedSel()
-	if _, err = qs.Limit(limit, offset).All(&l, fields...); err == nil {
+	if _, err = qs.Limit(limit, offset).AllWithCtx(ctx, &l, fields...); err == nil {
 		if len(fields) == 0 {
 			for _, v := range l {
 				ml = append(ml, v)
@@ -143,36 +149,42 @@ func GetAllUserTransactions(query map[string]string, fields []string, sortby []s
 
 // UpdateUserTransactionsById updates UserTransactions by Id and returns error if
 // the record to be updated doesn't exist
-func UpdateUserTransactionsById(m *UserTransactions) (err error) {
+func UpdateUserTransactionsById(ctx context.Context, m *UserTransactions) (err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
 	v := UserTransactions{TransactionId: m.TransactionId}
 	// ascertain id exists in the database
-	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Update(m); err == nil {
-			fmt.Println("Number of records updated in database:", num)
-		}
+	if err = o.ReadWithCtx(ctx, &v); err == nil {
+		_, err = o.UpdateWithCtx(ctx, m)
 	}
+	observability.Mutation(ctx, "UpdateUserTransactionsById", "transaction_id", m.TransactionId, err)
 	return
 }
 
 // UpdateUserTransactionStatusAndResponse updates only callback-related fields.
 // This avoids full-struct updates that may panic when unrelated relation pointers are nil.
-func UpdateUserTransactionStatusAndResponse(transactionId string, status *Status_codes, externalReferenceNumber string, clientResponseCode string, charge float64) (err error) {
+func UpdateUserTransactionStatusAndResponse(ctx context.Context, transactionId string, status *Status_codes, externalReferenceNumber string, clientResponseCode string, charge float64) (err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	if status == nil {
 		return errors.New("status cannot be nil")
 	}
 
-	o := orm.NewOrm()
-	res, err := o.Raw(
-		"UPDATE user_transactions SET status_id = ?, charge = ?, external_reference_number = ?, client_response_code = ?, date_modified = ? WHERE transaction_id = ?",
+	db, err := orm.GetDB("default")
+	if err != nil {
+		return err
+	}
+	res, err := db.ExecContext(ctx, "UPDATE user_transactions SET status_id = ?, charge = ?, external_reference_number = ?, client_response_code = ?, date_modified = ? WHERE transaction_id = ?",
 		status.StatusId,
 		charge,
 		externalReferenceNumber,
 		clientResponseCode,
 		time.Now(),
 		transactionId,
-	).Exec()
+	)
 	if err != nil {
 		return err
 	}
@@ -186,15 +198,16 @@ func UpdateUserTransactionStatusAndResponse(transactionId string, status *Status
 
 // DeleteUserTransactions deletes UserTransactions by Id and returns error if
 // the record to be deleted doesn't exist
-func DeleteUserTransactions(id string) (err error) {
+func DeleteUserTransactions(ctx context.Context, id string) (err error) {
+	ctx, cancel := observability.WriteContext(ctx)
+	defer cancel()
+
 	o := orm.NewOrm()
 	v := UserTransactions{TransactionId: id}
 	// ascertain id exists in the database
-	if err = o.Read(&v); err == nil {
-		var num int64
-		if num, err = o.Delete(&UserTransactions{TransactionId: id}); err == nil {
-			fmt.Println("Number of records deleted in database:", num)
-		}
+	if err = o.ReadWithCtx(ctx, &v); err == nil {
+		_, err = o.DeleteWithCtx(ctx, &UserTransactions{TransactionId: id})
 	}
+	observability.Mutation(ctx, "DeleteUserTransactions", "transaction_id", id, err)
 	return
 }

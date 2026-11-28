@@ -5,12 +5,13 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+
 	"transaction_service/controllers/functions"
+	"transaction_service/internal/observability"
 	"transaction_service/models"
 	"transaction_service/structs/requests"
 	"transaction_service/structs/responses"
 
-	"github.com/beego/beego/v2/core/logs"
 	beego "github.com/beego/beego/v2/server/web"
 )
 
@@ -38,13 +39,13 @@ func (c *Order_itemsController) URLMapping() {
 func (c *Order_itemsController) Post() {
 	var v models.Order_items
 	json.Unmarshal(c.Ctx.Input.RequestBody, &v)
-	if _, err := models.AddOrder_items(&v); err == nil {
+	if _, err := models.AddOrder_items(c.Ctx.Request.Context(), &v); err == nil {
 		c.Ctx.Output.SetStatus(201)
 		c.Data["json"] = v
 	} else {
 		c.Data["json"] = err.Error()
 	}
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
 
 // GetOne ...
@@ -57,13 +58,13 @@ func (c *Order_itemsController) Post() {
 func (c *Order_itemsController) GetOne() {
 	idStr := c.Ctx.Input.Param(":id")
 	id, _ := strconv.ParseInt(idStr, 0, 64)
-	v, err := models.GetOrder_itemsById(id)
+	v, err := models.GetOrder_itemsById(c.Ctx.Request.Context(), id)
 	if err != nil {
 		c.Data["json"] = err.Error()
 	} else {
 		c.Data["json"] = v
 	}
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
 
 // GetAll ...
@@ -112,7 +113,7 @@ func (c *Order_itemsController) GetAll() {
 			kv := strings.SplitN(cond, ":", 2)
 			if len(kv) != 2 {
 				c.Data["json"] = errors.New("Error: invalid query key/value pair")
-				c.ServeJSON()
+				serveLegacy(&c.Controller)
 				return
 			}
 			k, v := kv[0], kv[1]
@@ -120,13 +121,13 @@ func (c *Order_itemsController) GetAll() {
 		}
 	}
 
-	l, err := models.GetAllOrder_items(query, fields, sortby, order, offset, limit)
+	l, err := models.GetAllOrder_items(c.Ctx.Request.Context(), query, fields, sortby, order, offset, limit)
 	if err != nil {
 		c.Data["json"] = err.Error()
 	} else {
 		c.Data["json"] = l
 	}
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
 
 // Put ...
@@ -142,25 +143,18 @@ func (c *Order_itemsController) Put() {
 	id, _ := strconv.ParseInt(idStr, 0, 64)
 	v := requests.UpdateOrderItemDTO{OrderItemId: idStr}
 	json.Unmarshal(c.Ctx.Input.RequestBody, &v)
-	if orderItem, err := models.GetOrder_itemsById(id); err != nil {
-		logs.Info("Order item not found: ", err.Error())
-
+	if orderItem, err := models.GetOrder_itemsById(c.Ctx.Request.Context(), id); err != nil {
 	} else {
-		logs.Info("Order item found: ", orderItem)
-		logs.Info("Order item status: ", v.Status)
-		if status, err := models.GetStatusByName(v.Status); err == nil {
+		if status, err := models.GetStatusByName(c.Ctx.Request.Context(), v.Status); err == nil {
 			orderItem.Status = status
 			orderItem.Comment = v.Comment
 			orderItem.ModifiedBy = v.ModifiedBy
-			if err := models.UpdateOrder_itemsById(orderItem); err == nil {
-				logs.Info("Order item updated successfully: ", orderItem)
-				if item, err := functions.GetItem(&c.Controller, requests.GetItemRequest{ItemId: orderItem.Item}); err != nil {
-					logs.Error("An Error occurred while getting item: ", err.Error())
+			if err := models.UpdateOrder_itemsById(c.Ctx.Request.Context(), orderItem); err == nil {
+				if _, err := functions.GetItem(&c.Controller, requests.GetItemRequest{ItemId: orderItem.Item}); err != nil {
+					observability.Logger(c.Ctx.Request.Context()).Error("Put_failed")
 				} else {
-					logs.Info("Item found: ", item)
 					// item.Item.Status = status
 					// if err := functions.UpdateItem(&c.Controller, requests.UpdateItemRequest{ItemId: item.Item.ItemId, Status: status}); err != nil {
-					// 	logs.Error("An Error occurred while updating item: ", err.Error())
 					// }
 				}
 				orderIdStr := strconv.FormatInt(orderItem.Order.OrderId, 10)
@@ -197,18 +191,21 @@ func (c *Order_itemsController) Put() {
 				resp := responses.OrderItemResponseDTO{StatusCode: 200, StatusDesc: "Order item updated successfully", OrderItem: &oi}
 				c.Data["json"] = resp
 			} else {
+				observability.Logger(c.Ctx.Request.Context()).Error("Put_failed")
+
 				// c.Data["json"] = err.Error()
-				logs.Error("An Error occurred while updating order item: ", err.Error())
+
 				resp := responses.OrderItemResponseDTO{StatusCode: 608, StatusDesc: "Order item update failed", OrderItem: nil}
 				c.Data["json"] = resp
 			}
 		} else {
-			logs.Error("An Error occurred while updating order item: ", err.Error())
+			observability.Logger(c.Ctx.Request.Context()).Error("Put_failed")
+
 			resp := responses.OrderItemResponseDTO{StatusCode: 608, StatusDesc: "Order item update failed. Status not found", OrderItem: nil}
 			c.Data["json"] = resp
 		}
 	}
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
 
 // Delete ...
@@ -221,10 +218,10 @@ func (c *Order_itemsController) Put() {
 func (c *Order_itemsController) Delete() {
 	idStr := c.Ctx.Input.Param(":id")
 	id, _ := strconv.ParseInt(idStr, 0, 64)
-	if err := models.DeleteOrder_items(id); err == nil {
+	if err := models.DeleteOrder_items(c.Ctx.Request.Context(), id); err == nil {
 		c.Data["json"] = "OK"
 	} else {
 		c.Data["json"] = err.Error()
 	}
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }

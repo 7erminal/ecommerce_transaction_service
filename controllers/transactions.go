@@ -3,15 +3,14 @@ package controllers
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
+
+	"transaction_service/internal/observability"
 	"transaction_service/models"
 	"transaction_service/structs/requests"
 	"transaction_service/structs/responses"
-
-	"github.com/beego/beego/v2/core/logs"
 
 	beego "github.com/beego/beego/v2/server/web"
 )
@@ -68,16 +67,14 @@ func (c *TransactionsController) GetUserTransactionsByDate() {
 	toDate, error2 := time.Parse("2006-01-02", v.ToDate)
 
 	if error != nil {
-		logs.Error("Error converting from date:::", error.Error())
+		observability.Logger(c.Ctx.Request.Context()).Error("GetUserTransactionsByDate_failed")
 	}
 
 	if error2 != nil {
-		logs.Error("Error converting to date:::", error2.Error())
+		observability.Logger(c.Ctx.Request.Context()).Error("GetUserTransactionsByDate_failed")
 	}
 
-	if transactions, err := models.GetTransactionsByUserWithDate(v.Id, fromDate, toDate); err == nil {
-		logs.Debug("Item ID to get quantity is ", transactions)
-
+	if transactions, err := models.GetTransactionsByUserWithDate(c.Ctx.Request.Context(), v.Id, fromDate, toDate); err == nil {
 		var customTxns []responses.TransactionsCustom = []responses.TransactionsCustom{}
 
 		for _, r := range *transactions {
@@ -114,7 +111,7 @@ func (c *TransactionsController) GetUserTransactionsByDate() {
 	} else {
 		c.Data["json"] = err.Error()
 	}
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
 
 // Post ...
@@ -128,9 +125,7 @@ func (c *TransactionsController) GetUserTransactions() {
 	var v requests.GetUserTransactionsRequest
 	json.Unmarshal(c.Ctx.Input.RequestBody, &v)
 
-	if transactions, err := models.GetTransactionsByUserWithLimit(v.Id, v.Limit); err == nil {
-		logs.Debug("Item ID to get quantity is ", transactions)
-
+	if transactions, err := models.GetTransactionsByUserWithLimit(c.Ctx.Request.Context(), v.Id, v.Limit); err == nil {
 		var customTxns []responses.TransactionsCustom = []responses.TransactionsCustom{}
 
 		for _, r := range *transactions {
@@ -167,7 +162,7 @@ func (c *TransactionsController) GetUserTransactions() {
 	} else {
 		c.Data["json"] = err.Error()
 	}
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
 
 // GetOne ...
@@ -179,9 +174,8 @@ func (c *TransactionsController) GetUserTransactions() {
 // @router /:id [get]
 func (c *TransactionsController) GetOne() {
 	idStr := c.Ctx.Input.Param(":id")
-	id, _ := strconv.ParseInt(idStr, 0, 64)
-	logs.Info("Getting transaction by ID ", id)
-	v, err := models.GetTransactionsById(idStr)
+
+	v, err := models.GetTransactionsById(c.Ctx.Request.Context(), idStr)
 	message := "An error occurred adding this audit request"
 	statusCode := 308
 
@@ -194,13 +188,11 @@ func (c *TransactionsController) GetOne() {
 	} else {
 		message = "Transaction fetched successfully"
 		statusCode = 200
-		fmt.Printf("Returning Order: %+v\n", v.Order)
-		logs.Info("Status of the transaction si ", v.Status.Status)
-		logs.Info("Branch is ", v.BranchName)
+
 		resp := responses.TransactionResponseDTO{StatusCode: statusCode, Transaction: v, StatusDesc: message}
 		c.Data["json"] = resp
 	}
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
 
 // GetAll ...
@@ -243,7 +235,6 @@ func (c *TransactionsController) GetAll() {
 	}
 	// order: desc,asc
 	if v := c.GetString("order"); v != "" {
-		logs.Info("Order is ", v)
 		order = strings.Split(v, ",")
 	}
 	// query: k:v,k:v
@@ -252,12 +243,10 @@ func (c *TransactionsController) GetAll() {
 			kv := strings.SplitN(cond, ":", 2)
 			if len(kv) != 2 {
 				c.Data["json"] = errors.New("Error: invalid query key/value pair")
-				c.ServeJSON()
+				serveLegacy(&c.Controller)
 				return
 			}
 			k, v := kv[0], kv[1]
-			logs.Info("Query key: ", k)
-			logs.Info("Query value: ", v)
 
 			query[k] = v
 		}
@@ -269,7 +258,7 @@ func (c *TransactionsController) GetAll() {
 			kv := strings.SplitN(cond, ":", 2)
 			if len(kv) != 2 {
 				c.Data["json"] = errors.New("Error: invalid search key/value pair")
-				c.ServeJSON()
+				serveLegacy(&c.Controller)
 				return
 			}
 			k, v := kv[0], kv[1]
@@ -279,9 +268,8 @@ func (c *TransactionsController) GetAll() {
 
 	message := "An error occurred adding this audit request"
 	statusCode := 308
-	l, err := models.GetAllTransactions(query, fields, sortby, order, offset, limit, search)
+	l, err := models.GetAllTransactions(c.Ctx.Request.Context(), query, fields, sortby, order, offset, limit, search)
 	if err != nil {
-		logs.Info("Error fetching Transactions ", err.Error())
 		message = "Error fetching Transactions."
 		statusCode = 608
 		resp := responses.TransactionsResponseDTO{StatusCode: statusCode, Transactions: nil, StatusDesc: message}
@@ -290,15 +278,14 @@ func (c *TransactionsController) GetAll() {
 		if l == nil {
 			l = []interface{}{}
 		}
-		fmt.Printf("Type of transactions: %T\n", l)
-		fmt.Printf("Value of transactions: %+v\n", l)
+
 		statusCode = 200
 		message = "Transactions fetched successfully"
 
 		resp := responses.TransactionsResponseDTO{StatusCode: statusCode, Transactions: &l, StatusDesc: message}
 		c.Data["json"] = resp
 	}
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
 
 // Put ...
@@ -315,11 +302,11 @@ func (c *TransactionsController) Put() {
 	var v requests.UpdateTransactionRequestDTO
 	json.Unmarshal(c.Ctx.Input.RequestBody, &v)
 
-	if z, err := models.GetTransactionsById(idStr); err == nil {
-		if td, err := models.GetTransaction_detailsByTransaction(z); err == nil {
+	if z, err := models.GetTransactionsById(c.Ctx.Request.Context(), idStr); err == nil {
+		if td, err := models.GetTransaction_detailsByTransaction(c.Ctx.Request.Context(), z); err == nil {
 			td.SenderAccountNumber = v.SenderAccountNumber
 			td.RecipientAccountNumber = v.RecipientAccountNumber
-			if err := models.UpdateTransaction_detailsById(td); err == nil {
+			if err := models.UpdateTransaction_detailsById(c.Ctx.Request.Context(), td); err == nil {
 				var resp = responses.TransactionResponseDTO{StatusCode: 200, Transaction: z, StatusDesc: "Transaction Updated"}
 				c.Ctx.Output.SetStatus(200)
 				c.Data["json"] = resp
@@ -338,8 +325,7 @@ func (c *TransactionsController) Put() {
 		c.Ctx.Output.SetStatus(400)
 		c.Data["json"] = resp
 	}
-
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
 
 // Delete ...
@@ -352,12 +338,12 @@ func (c *TransactionsController) Put() {
 func (c *TransactionsController) Delete() {
 	idStr := c.Ctx.Input.Param(":id")
 	// id, _ := strconv.ParseInt(idStr, 0, 64)
-	if err := models.DeleteTransactions(idStr); err == nil {
+	if err := models.DeleteTransactions(c.Ctx.Request.Context(), idStr); err == nil {
 		c.Data["json"] = "OK"
 	} else {
 		c.Data["json"] = err.Error()
 	}
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
 
 // GetTransactionCount ...
@@ -380,7 +366,7 @@ func (c *TransactionsController) GetTransactionCount() {
 			kv := strings.SplitN(cond, ":", 2)
 			if len(kv) != 2 {
 				c.Data["json"] = errors.New("Error: invalid query key/value pair")
-				c.ServeJSON()
+				serveLegacy(&c.Controller)
 				return
 			}
 			k, v := kv[0], kv[1]
@@ -394,7 +380,7 @@ func (c *TransactionsController) GetTransactionCount() {
 			kv := strings.SplitN(cond, ":", 2)
 			if len(kv) != 2 {
 				c.Data["json"] = errors.New("Error: invalid search key/value pair")
-				c.ServeJSON()
+				serveLegacy(&c.Controller)
 				return
 			}
 			k, v := kv[0], kv[1]
@@ -402,17 +388,17 @@ func (c *TransactionsController) GetTransactionCount() {
 		}
 	}
 
-	logs.Info("About to get transaction count")
-	v, err := models.GetTransactionCount(query, search)
+	v, err := models.GetTransactionCount(c.Ctx.Request.Context(), query, search)
 	count := strconv.FormatInt(v, 10)
 
 	if err != nil {
-		logs.Error("Error fetching count of customers ... ", err.Error())
+		observability.Logger(c.Ctx.Request.Context()).Error("GetTransactionCount_failed")
+
 		resp := responses.StringResponseDTO{StatusCode: 301, Value: "", StatusDesc: err.Error()}
 		c.Data["json"] = resp
 	} else {
 		resp := responses.StringResponseDTO{StatusCode: 200, Value: count, StatusDesc: "Count fetched successfully"}
 		c.Data["json"] = resp
 	}
-	c.ServeJSON()
+	serveLegacy(&c.Controller)
 }
